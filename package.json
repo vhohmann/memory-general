@@ -1,0 +1,22 @@
+{
+  "name": "memory-boy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local AI study tests with Ollama and multilingual embeddings",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/*.test.js",
+    "check": "node --check server/index.js && node --check static/app.js",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.3",
+    "prettier": "^3.10.1"
+  }
+}

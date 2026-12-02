@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" />
+    <meta
+      name="description"
+      content="Memory Boy cria testes com IA local, corrige respostas e guarda as tentativas neste computador."
+    />
+    <meta property="og:title" content="Memory Boy" />
+    <meta
+      property="og:description"
+      content="Crie testes com IA local, pratique e acompanhe sua evolução. O material fica neste computador."
+    />
+    <script src="theme-boot.js"></script>
+    <title>Memory Boy, seu estudo em prática</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="app.js" type="module"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#mainContent" data-i18n="skip"
+      >Pular para o conteúdo</a
+    >
+
+    <header class="app-header">
+      <div class="header-bar">
+        <div class="brand" aria-label="Memory Boy">
+          <span class="brand-mark" aria-hidden="true">M</span>
+          <span class="brand-copy">
+            <span class="brand-name">Memory Boy</span>
+            <span class="brand-tagline" data-i18n="brand.tagline"
+              >Estudo com IA local</span
+            >
+          </span>
+        </div>
+        <nav
+          class="tabs"
+          data-i18n-aria="nav.label"
+          aria-label="Navegação principal"
+          role="tablist"
+        >
+          <button
+            class="tab"
+            id="tab-create"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="view-create"
+            data-tab="create"
+          >
+            <span class="icon icon-sparkle" aria-hidden="true"></span>
+            <span data-i18n="tab.create">Criar teste</span>
+          </button>
+          <button
+            class="tab"
+            id="tab-tests"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="view-tests"
+            data-tab="tests"
+            tabindex="-1"
+          >
+            <span class="icon icon-squares-four" aria-hidden="true"></span>
+            <span data-i18n="tab.tests">Meus testes</span>
+            <span class="count-badge" id="testsCount" hidden>0</span>
+          </button>
+          <button
+            class="tab"
+            id="tab-results"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="view-results"
+            data-tab="results"
+            tabindex="-1"
+          >
+            <span class="icon icon-chart-line-up" aria-hidden="true"></span>
+            <span data-i18n="tab.results">Resultados</span>
+          </button>
+        </nav>
+        <div class="header-actions">
+          <button
+            class="button small ghost"
+            id="themeToggle"
+            type="button"
+            aria-pressed="false"
+            aria-label="Ativar modo claro"
+          >
+            Claro
+          </button>
+          <button
+            class="button small ghost"
+            id="langToggle"
+            type="button"
+            aria-label="Mudar para inglês"
+          >
+            EN
+          </button>
+          <button
+            class="health-pill"
+            id="healthToggle"
+            type="button"
+            aria-expanded="false"
+            aria-controls="healthPanel"
+          >
+            <span
+              class="status-dot checking"
+              id="healthDot"
+              aria-hidden="true"
+            ></span>
+            <span id="healthSummary">Verificando IA local…</span>
+            <span class="chevron" aria-hidden="true"
+              ><span class="icon icon-caret-down"></span
+            ></span>
+          </button>
+        </div>
+      </div>
+
+      <section
+        class="health-panel"
+        id="healthPanel"
+        data-i18n-aria="health.panel"
+        aria-label="Status da IA local"
+        hidden
+      >
+        <div id="healthDetails"></div>
+        <button
+          class="button small secondary"
+          id="refreshHealth"
+          type="button"
+          data-i18n="health.refresh"
+        >
+          Verificar novamente
+        </button>
+      </section>
+    </header>
+
+    <main class="app-shell" id="mainContent">
+      <section
+        class="app-view"
+        id="view-create"
+        role="tabpanel"
+        aria-labelledby="tab-create"
+      >
+        <div class="page-intro" data-reveal>
+          <div>
+            <p class="eyebrow" data-i18n="intro.eyebrow">
+              Prática neste computador
+            </p>
+            <h1 data-i18n="intro.title">
+              Gere um teste a partir do seu material.
+            </h1>
+            <p class="lede" data-i18n="intro.lede">
+              Cole o texto, escolha o formato e revise o rascunho antes de
+              salvar. A correção roda na IA local.
+            </p>
+          </div>
+          <span class="local-note"
+            ><span class="status-dot ok" aria-hidden="true"></span>
+            <span data-i18n="intro.local">Neste computador</span></span
+          >
+        </div>
+
+        <div class="create-layout" data-reveal>
+          <form class="card generator-card" id="generatorForm">
+            <div class="card-heading">
+              <div>
+                <h2 data-i18n="create.title">Monte seu teste</h2>
+                <p data-i18n="create.sub">
+                  Comece com um conteúdo que você quer fixar.
+                </p>
+              </div>
+            </div>
+
+            <fieldset id="generatorFields">
+              <div class="field">
+                <label for="testTitle" data-i18n="field.title"
+                  >Título do teste</label
+                >
+                <input
+                  id="testTitle"
+                  name="title"
+                  type="text"
+                  maxlength="160"
+                  data-i18n-placeholder="field.titlePh"
+                  placeholder="Ex.: Fotossíntese, revisão para a prova"
+                  required
+                />
+              </div>
+
+              <div class="field">
+                <div class="label-row">
+                  <label for="sourceText" data-i18n="source.label"
+                    >Material de estudo</label
+                  >
+                  <div class="label-tools">
+                    <button
+                      class="button small ghost"
+                      id="attachButton"
+                      type="button"
+                      data-i18n="attach.button"
+                    >
+                      Anexar texto
+                    </button>
+                    <span class="character-count" id="sourceCount"
+                      >0 caracteres</span
+                    >
+                  </div>
+                </div>
+                <textarea
+                  id="sourceText"
+                  name="source_text"
+                  class="source-input"
+                  data-i18n-placeholder="source.placeholder"
+                  placeholder="Cole aqui o texto, o resumo ou as anotações."
+                  required
+                ></textarea>
+                <input
+                  id="attachInput"
+                  type="file"
+                  accept=".txt,.md,text/plain,text/markdown"
+                  hidden
+                />
+                <p class="hint" data-i18n="source.hint">
+                  O material é enviado apenas ao servidor local do Memory Boy.
+                </p>
+              </div>
+
+              <fieldset class="field nested-fieldset">
+                <legend data-i18n="types.legend">Tipos de questão</legend>
+                <div class="type-options">
+                  <label class="type-option">
+                    <input
+                      type="checkbox"
+                      name="question_types"
+                      value="short_answer"
+                      checked
+                    />
+                    <span
+                      ><strong data-i18n="type.short_answer">Memorização</strong
+                      ><small data-i18n="type.short_answerHint"
+                        >Resposta curta, com os conceitos centrais</small
+                      ></span
+                    >
+                  </label>
+                  <label class="type-option">
+                    <input
+                      type="checkbox"
+                      name="question_types"
+                      value="multiple_choice"
+                    />
+                    <span
+                      ><strong data-i18n="type.multiple_choice"
+                        >Múltipla escolha</strong
+                      ><small data-i18n="type.multiple_choiceHint"
+                        >Alternativas para reconhecer</small
+                      ></span
+                    >
+                  </label>
+                  <label class="type-option">
+                    <input
+                      type="checkbox"
+                      name="question_types"
+                      value="true_false"
+                    />
+                    <span
+                      ><strong data-i18n="type.true_false"
+                        >Verdadeiro ou falso</strong
+                      ><small data-i18n="type.true_falseHint"
+                        >Afirmações rápidas</small
+                      ></span
+                    >
+                  </label>
+                  <label class="type-option">
+                    <input
+                      type="checkbox"
+                      name="question_types"
+                      value="essay"
+                    />
+                    <span
+                      ><strong data-i18n="type.essay">Dissertativa</strong
+                      ><small data-i18n="type.essayHint"
+                        >Explique com suas palavras</small
+                      ></span
+                    >
+                  </label>
+                </div>
+                <p
+                  class="field-error"
+                  id="typesError"
+                  role="alert"
+                  data-i18n="types.error"
+                  hidden
+                >
+                  Selecione pelo menos um tipo de questão.
+                </p>
+              </fieldset>
+
+              <div class="form-row">
+                <div class="field">
+                  <label for="questionCount" data-i18n="count.label"
+                    >Quantidade</label
+                  >
+                  <select id="questionCount" name="question_count">
+                    <option value="3" data-i18n="count.3">3 questões</option>
+                    <option value="5" data-i18n="count.5" selected>
+                      5 questões
+                    </option>
+                    <option value="8" data-i18n="count.8">8 questões</option>
+                    <option value="10" data-i18n="count.10">10 questões</option>
+                    <option value="15" data-i18n="count.15">15 questões</option>
+                    <option value="20" data-i18n="count.20">20 questões</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="difficulty" data-i18n="difficulty.label"
+                    >Dificuldade</label
+                  >
+                  <select id="difficulty" name="difficulty">
+                    <option value="facil" data-i18n="difficulty.facil">
+                      Fácil
+                    </option>
+                    <option value="medio" data-i18n="difficulty.medio" selected>
+                      Média
+                    </option>
+                    <option value="dificil" data-i18n="difficulty.dificil">
+                      Difícil
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="form-actions">
+                <button
+                  class="button primary generate-button"
+                  id="generateButton"
+                  type="submit"
+                >
+                  <span class="icon icon-sparkle" aria-hidden="true"></span>
+                  <span data-i18n="generate.submit">Gerar rascunho com IA</span>
+                </button>
+                <button
+                  class="button ghost"
+                  id="exampleButton"
+                  type="button"
+                  data-i18n="generate.example"
+                >
+                  Usar exemplo
+                </button>
+              </div>
+            </fieldset>
+
+            <div
+              class="ai-progress"
+              id="generateProgress"
+              role="status"
+              aria-live="polite"
+              hidden
+            >
+              <div class="skeleton-copy" aria-hidden="true">
+                <span class="skeleton wide"></span>
+                <span class="skeleton"></span>
+                <span class="skeleton short"></span>
+              </div>
+              <p>
+                <strong data-i18n="generate.progressTitle"
+                  >Criando suas questões…</strong
+                >
+                <span data-i18n="generate.progressBody"
+                  >A IA local está lendo o material. Isso pode levar alguns
+                  instantes.</span
+                >
+              </p>
+            </div>
+            <p
+              class="form-message"
+              id="generateMessage"
+              role="alert"
+              hidden
+            ></p>
+          </form>
+
+          <aside
+            class="create-aside"
+            data-i18n-aria="aside.label"
+            aria-label="Como funciona"
+          >
+            <section class="card explanation-card">
+              <span class="aside-icon" aria-hidden="true"
+                ><span class="icon icon-check"></span
+              ></span>
+              <h2 data-i18n="aside.title">A correção entende o sentido</h2>
+              <p data-i18n="aside.body">
+                A resposta não precisa repetir o texto. O Memory Boy compara o
+                significado e mostra o que falta.
+              </p>
+              <ul class="benefit-list">
+                <li>
+                  <span class="icon icon-check" aria-hidden="true"></span
+                  ><span
+                    ><strong data-i18n="aside.paraTitle"
+                      >Paráfrases contam.</strong
+                    >
+                    <span data-i18n="aside.paraBody"
+                      >Sinônimos e outras formulações podem ser aceitos.</span
+                    ></span
+                  >
+                </li>
+                <li>
+                  <span class="icon icon-check" aria-hidden="true"></span
+                  ><span
+                    ><strong data-i18n="aside.numTitle"
+                      >Números e negações.</strong
+                    >
+                    <span data-i18n="aside.numBody"
+                      >Valores críticos passam por uma checagem extra.</span
+                    ></span
+                  >
+                </li>
+                <li>
+                  <span class="icon icon-check" aria-hidden="true"></span
+                  ><span
+                    ><strong data-i18n="aside.reviewTitle"
+                      >Você revisa a nota.</strong
+                    >
+                    <span data-i18n="aside.reviewBody"
+                      >Dissertativas incertas ficam marcadas para ajuste
+                      manual.</span
+                    ></span
+                  >
+                </li>
+              </ul>
+            </section>
+            <section class="manual-tip">
+              <span class="icon icon-pencil-simple" aria-hidden="true"></span>
+              <div>
+                <strong data-i18n="manual.prefer"
+                  >Prefere escrever as questões?</strong
+                >
+                <p data-i18n="manual.preferBody">
+                  Adicione uma no rascunho abaixo, com ou sem a IA.
+                </p>
+              </div>
+            </section>
+          </aside>
+        </div>
+
+        <section
+          class="draft-section"
+          data-reveal
+          aria-labelledby="draftHeading"
+        >
+          <div class="section-heading draft-heading">
+            <div>
+              <p class="eyebrow" data-i18n="draft.eyebrow">
+                Revise antes de salvar
+              </p>
+              <h2 id="draftHeading">
+                <span data-i18n="draft.title">Rascunho do teste</span>
+                <span class="inline-count" id="draftCount">0</span>
+              </h2>
+              <p id="draftStatus">
+                Suas edições ficam somente neste rascunho até você salvar.
+              </p>
+            </div>
+            <div class="draft-actions">
+              <div class="manual-add">
+                <label
+                  class="sr-only"
+                  for="manualType"
+                  data-i18n="manual.typeAria"
+                  >Tipo da questão manual</label
+                >
+                <select id="manualType">
+                  <option value="short_answer" data-i18n="type.short_answer">
+                    Memorização
+                  </option>
+                  <option
+                    value="multiple_choice"
+                    data-i18n="type.multiple_choice"
+                  >
+                    Múltipla escolha
+                  </option>
+                  <option value="true_false" data-i18n="type.true_false">
+                    Verdadeiro ou falso
+                  </option>
+                  <option value="essay" data-i18n="type.essay">
+                    Dissertativa
+                  </option>
+                </select>
+                <button
+                  class="button secondary"
+                  id="addManualQuestion"
+                  type="button"
+                >
+                  <span class="icon icon-plus" aria-hidden="true"></span>
+                  <span data-i18n="manual.add">Adicionar questão</span>
+                </button>
+              </div>
+              <button
+                class="button primary"
+                id="saveDraft"
+                type="button"
+                data-i18n="draft.save"
+                disabled
+              >
+                Salvar teste
+              </button>
+            </div>
+          </div>
+          <div
+            class="warning-box"
+            id="draftWarnings"
+            role="status"
+            hidden
+          ></div>
+          <div class="draft-list" id="draftList"></div>
+        </section>
+      </section>
+
+      <section
+        class="app-view"
+        id="view-tests"
+        role="tabpanel"
+        aria-labelledby="tab-tests"
+        hidden
+      >
+        <div class="section-heading" data-reveal>
+          <div>
+            <p class="eyebrow" data-i18n="tests.eyebrow">Sua biblioteca</p>
+            <h1 data-i18n="tests.heading">Meus testes</h1>
+            <p data-i18n="tests.intro">
+              Retome um conteúdo, pratique novamente ou leve as questões em
+              JSON.
+            </p>
+          </div>
+          <div class="heading-actions">
+            <button
+              class="button ghost"
+              id="refreshTests"
+              type="button"
+              data-i18n="action.refresh"
+            >
+              Atualizar
+            </button>
+            <button class="button primary" type="button" data-go-create>
+              <span class="icon icon-plus" aria-hidden="true"></span>
+              <span data-i18n="tab.create">Criar teste</span>
+            </button>
+          </div>
+        </div>
+        <div
+          class="test-grid"
+          id="testsList"
+          data-reveal
+          aria-live="polite"
+        ></div>
+      </section>
+
+      <section
+        class="app-view"
+        id="view-results"
+        role="tabpanel"
+        aria-labelledby="tab-results"
+        hidden
+      >
+        <div class="section-heading" data-reveal>
+          <div>
+            <p class="eyebrow" data-i18n="results.eyebrow">
+              Acompanhe sua evolução
+            </p>
+            <h1 data-i18n="results.heading">Resultados</h1>
+            <p data-i18n="results.intro">
+              Veja as tentativas, leia cada correção e ajuste a nota quando
+              precisar.
+            </p>
+          </div>
+          <button
+            class="button ghost"
+            id="refreshAttempts"
+            type="button"
+            data-i18n="action.refresh"
+          >
+            Atualizar
+          </button>
+        </div>
+        <div
+          class="attempt-list"
+          id="attemptsList"
+          data-reveal
+          aria-live="polite"
+        ></div>
+      </section>
+
+      <section
+        class="app-view"
+        id="view-runner"
+        data-i18n-aria="runner.region"
+        aria-label="Realização do teste"
+        hidden
+      >
+        <div id="runnerContent"></div>
+      </section>
+
+      <section
+        class="app-view"
+        id="view-result"
+        data-i18n-aria="result.region"
+        aria-label="Resultado detalhado"
+        hidden
+      >
+        <div id="resultContent"></div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <div>
+        <span class="footer-brand">Memory Boy</span>
+        <span data-i18n="footer.note">Seu material fica neste computador.</span>
+      </div>
+    </footer>
+
+    <dialog
+      class="confirm-dialog"
+      id="confirmDialog"
+      aria-labelledby="confirmTitle"
+      aria-describedby="confirmMessage"
+    >
+      <div class="dialog-icon" id="dialogIcon" aria-hidden="true"></div>
+      <h2 id="confirmTitle" data-i18n="confirm.title">Confirmar ação</h2>
+      <p id="confirmMessage"></p>
+      <div class="dialog-actions">
+        <button
+          class="button ghost"
+          id="confirmCancel"
+          type="button"
+          data-i18n="confirm.cancel"
+        >
+          Cancelar
+        </button>
+        <button
+          class="button danger"
+          id="confirmAccept"
+          type="button"
+          data-i18n="confirm.confirm"
+        >
+          Confirmar
+        </button>
+      </div>
+    </dialog>
+
+    <div
+      class="toast-region"
+      id="toastRegion"
+      aria-live="polite"
+      aria-atomic="false"
+    ></div>
+    <noscript
+      ><div class="noscript">
+        O Memory Boy precisa de JavaScript para criar e corrigir testes.
+      </div></noscript
+    >
+  </body>
+</html>
