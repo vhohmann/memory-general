@@ -7,13 +7,16 @@ export class FakeOllama {
     chatResponses = [],
     embedError = null,
     models = [],
+    pullScript = [],
   } = {}) {
     this.vectors = vectors;
     this.chatResponses = [...chatResponses];
     this.embedError = embedError;
     this.models = models;
+    this.pullScript = pullScript;
     this.embedCalls = [];
     this.chatCalls = [];
+    this.pullCalls = [];
     this.listModelsCalls = 0;
   }
 
@@ -41,6 +44,15 @@ export class FakeOllama {
     this.listModelsCalls += 1;
     if (this.models instanceof Error) throw this.models;
     return [...this.models];
+  }
+
+  async pull(model, onEvent) {
+    this.pullCalls.push(model);
+    for (const step of this.pullScript) {
+      if (typeof step === "function") await step();
+      else if (step instanceof Error) throw step;
+      else onEvent(step);
+    }
   }
 }
 

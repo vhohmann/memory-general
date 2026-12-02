@@ -4,6 +4,7 @@ import {
   OllamaError,
   OllamaService,
   parseJsonObject,
+  readPullStream,
 } from "../server/ollama.js";
 import { gradingSettings } from "./helpers.js";
 
@@ -192,4 +193,60 @@ test("embed returns immediately for no texts and propagates non-404 failures", a
   assert.equal(calls, 0);
   await assert.rejects(service.embed(["text"]), /falha interna/);
   assert.equal(calls, 1);
+});
+
+function pullBody(chunks) {
+  let index = 0;
+  return {
+    getReader() {
+      return {
+        async read() {
+          if (index >= chunks.length) return { done: true };
+          const value = new TextEncoder().encode(chunks[index]);
+          index += 1;
+          return { done: false, value };
+        },
+        releaseLock() {},
+      };
+    },
+  };
+}
+
+test("pull reads split progress lines without a request timeout", async () => {
+  const events = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, "http://ollama.invalid/api/pull");
+    assert.equal(options.signal, undefined);
+    assert.deepEqual(JSON.parse(options.body), {
+      model: "qwen2.5:7b",
+      stream: true,
+    });
+    return {
+      ok: true,
+      body: pullBody([
+        '{"status":"pulling manifest"}\n{"status":"down',
+        'loading","digest":"a","total":10,"completed":4}',
+      ]),
+    };
+  };
+  try {
+    const service = new OllamaService(
+      gradingSettings({ ollamaUrl: "http://ollama.invalid" })
+    );
+    await service.pull("qwen2.5:7b", (event) => events.push(event));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.deepEqual(events, [
+    { status: "pulling manifest" },
+    { status: "downloading", digest: "a", total: 10, completed: 4 },
+  ]);
+});
+
+test("pull stream rejects a broken progress line", async () => {
+  await assert.rejects(
+    readPullStream(pullBody(["{"]), () => {}),
+    /progresso inválido/
+  );
 });

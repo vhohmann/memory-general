@@ -131,6 +131,85 @@ async function serveStatic(response, staticDir, pathname, method) {
   stream.pipe(response);
 }
 
+function blankPull(name) {
+  return { name, phase: "", percent: 0, error: "" };
+}
+
+function applyPullEvent(model, layers, event) {
+  if (!event || typeof event !== "object") return;
+  if (event.error || event.status === "error") {
+    model.error = String(event.error || "erro");
+    model.phase = "error";
+    return;
+  }
+  const phase = String(event.status || "");
+  if (phase) model.phase = phase;
+  const total = Number(event.total);
+  const completed = Number(event.completed);
+  if (event.digest && Number.isFinite(total) && total > 0) {
+    layers.set(String(event.digest), {
+      completed: Number.isFinite(completed) && completed > 0 ? completed : 0,
+      total,
+    });
+    let received = 0;
+    let announced = 0;
+    for (const layer of layers.values()) {
+      received += layer.completed;
+      announced += layer.total;
+    }
+    if (announced > 0)
+      model.percent = Math.min(100, Math.round((received / announced) * 100));
+  }
+  if (phase === "success") {
+    model.phase = "success";
+    model.percent = 100;
+    model.error = "";
+  }
+}
+
+function setupSnapshot(job) {
+  if (!job) return { status: "idle", models: [] };
+  return {
+    status: job.status,
+    models: job.models.map((model) => ({
+      name: model.name,
+      phase: model.phase,
+      percent: model.percent,
+      error: model.error,
+    })),
+  };
+}
+
+async function pullOllamaModels(job, ollama) {
+  await Promise.all(
+    job.models.map(async (model) => {
+      const layers = new Map();
+      try {
+        await ollama.pull(model.name, (event) =>
+          applyPullEvent(model, layers, event)
+        );
+        if (!model.error && model.phase !== "success") {
+          model.phase = "success";
+          model.percent = 100;
+        }
+      } catch (error) {
+        model.error = error.message || "erro";
+        model.phase = "error";
+      }
+    })
+  );
+}
+
+function missingConfiguredModels(settings, installed) {
+  const missing = [];
+  for (const name of [settings.llmModel, settings.embeddingModel]) {
+    const model = String(name || "").trim();
+    if (!model || missing.includes(model)) continue;
+    if (!OllamaService.modelIsInstalled(model, installed)) missing.push(model);
+  }
+  return missing;
+}
+
 export function createApplication(options = {}) {
   const settings = options.settings || defaultSettings;
   const database = options.database || new Database(settings.databasePath);
@@ -138,6 +217,49 @@ export function createApplication(options = {}) {
   const generator =
     options.generator || new QuestionGenerator(ollama, settings);
   const grader = options.grader || new GradingService(ollama, settings);
+  let setupJob = null;
+
+  async function setupLocalModels() {
+    if (setupJob?.status === "running")
+      return {
+        status: "started",
+        models: setupJob.models.map((model) => model.name),
+      };
+    let installed;
+    try {
+      installed = await ollama.listModels();
+    } catch {
+      return { status: "ollama_missing" };
+    }
+    if (setupJob?.status === "running")
+      return {
+        status: "started",
+        models: setupJob.models.map((model) => model.name),
+      };
+    const names = missingConfiguredModels(settings, installed);
+    if (!names.length) return { status: "already_ready" };
+    const job = { status: "running", models: names.map(blankPull) };
+    setupJob = job;
+    // The download keeps running after the response. GET /api/setup reports progress.
+    Promise.resolve()
+      .then(() => pullOllamaModels(job, ollama))
+      .catch((error) => {
+        console.error(
+          "Falha ao iniciar o download dos modelos:",
+          error.message
+        );
+        for (const model of job.models) {
+          if (model.error) continue;
+          model.error = error.message || "erro";
+          model.phase = "error";
+        }
+      })
+      .finally(() => {
+        if (setupJob !== job) return;
+        job.status = job.models.some((model) => model.error) ? "error" : "done";
+      });
+    return { status: "started", models: names };
+  }
 
   const server = http.createServer(async (request, response) => {
     let pathname = "/";
@@ -174,6 +296,14 @@ export function createApplication(options = {}) {
             embedding_installed: embeddingInstalled,
           },
         });
+      }
+
+      if (pathname === "/api/setup" && method === "GET")
+        return sendJson(response, 200, setupSnapshot(setupJob));
+
+      if (pathname === "/api/setup" && method === "POST") {
+        await readJson(request);
+        return sendJson(response, 200, await setupLocalModels());
       }
 
       if (pathname === "/api/generate" && method === "POST") {

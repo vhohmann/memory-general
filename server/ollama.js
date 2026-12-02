@@ -1,5 +1,39 @@
 export class OllamaError extends Error {}
 
+export async function readPullStream(body, onEvent) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const emit = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let event;
+    try {
+      event = JSON.parse(trimmed);
+    } catch {
+      throw new OllamaError("Ollama enviou um progresso inválido.");
+    }
+    onEvent(event);
+  };
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf("\n");
+      while (newline >= 0) {
+        emit(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+      }
+    }
+    buffer += decoder.decode();
+    emit(buffer);
+  } finally {
+    reader.releaseLock?.();
+  }
+}
+
 export function parseJsonObject(content) {
   let cleaned = String(content || "")
     .trim()
@@ -70,6 +104,31 @@ export class OllamaService {
       throw error;
     }
     return payload;
+  }
+
+  async pull(model, onEvent) {
+    let response;
+    try {
+      // No timeout: a model download can outlast the chat limit, and aborting it looks like a failure.
+      response = await fetch(`${this.settings.ollamaUrl}/api/pull`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model, stream: true }),
+      });
+    } catch (error) {
+      throw new OllamaError(
+        `Não foi possível conectar ao Ollama: ${error.message}`
+      );
+    }
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 500);
+      throw new OllamaError(
+        `Ollama recusou a solicitação (${response.status}): ${detail}`
+      );
+    }
+    if (!response.body)
+      throw new OllamaError("Ollama não enviou o progresso do download.");
+    await readPullStream(response.body, onEvent);
   }
 
   async listModels() {

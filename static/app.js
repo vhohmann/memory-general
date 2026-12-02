@@ -1,4 +1,11 @@
 import { attachmentRejection, attachmentText } from "./study-file.js";
+import {
+  answersMatch,
+  clampLength,
+  DIGIT_MAX,
+  generateSequence,
+  recommendedLength,
+} from "./digit-span.js";
 
 (() => {
   "use strict";
@@ -11,10 +18,13 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
     "true_false",
     "essay",
   ];
+  const DIGIT_LOSS_KEY = "memory-boy-digit-loss";
+  const OLLAMA_DOWNLOAD = "https://ollama.com/download";
   const PHRASES = [
     ["skip", "Pular para o conteúdo", "Skip to content"],
     ["brand.tagline", "Estudo com IA local", "Study with local AI"],
     ["nav.label", "Navegação principal", "Main navigation"],
+    ["tab.trainers", "Raw Memory Trainers", "Raw Memory Trainers"],
     ["tab.create", "Criar teste", "Create test"],
     ["tab.tests", "Meus testes", "My tests"],
     ["tab.results", "Resultados", "Results"],
@@ -90,6 +100,47 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
       "Ready to generate questions and grade answers without sending your material to an external service.",
     ],
     ["health.checkingBusy", "Verificando…", "Checking…"],
+    ["health.setup", "Instalar a IA local", "Install local AI"],
+    [
+      "health.setup.download",
+      "Instale esse aplicativo, reabra o Memory Boy e pressione o botão de novo.",
+      "Install that app, reopen Memory Boy, then press the button again.",
+    ],
+    [
+      "health.setup.started",
+      "O download está em andamento.",
+      "The download is in progress.",
+    ],
+    [
+      "health.setup.progress",
+      "Baixando modelos… {percent}%",
+      "Downloading models… {percent}%",
+    ],
+    [
+      "health.setup.failed",
+      "A instalação parou antes de terminar.",
+      "The install stopped before it finished.",
+    ],
+    ["health.phase.starting", "Começando", "Starting"],
+    [
+      "health.phase.pulling manifest",
+      "Baixando a lista",
+      "Downloading the list",
+    ],
+    ["health.phase.downloading", "Baixando", "Downloading"],
+    [
+      "health.phase.verifying sha256 digest",
+      "Conferindo o arquivo",
+      "Checking the file",
+    ],
+    ["health.phase.writing manifest", "Salvando", "Saving"],
+    ["health.phase.success", "Pronto", "Ready"],
+    [
+      "health.setup.ready",
+      "Os modelos configurados já estão instalados.",
+      "The configured models are already installed.",
+    ],
+    ["health.setup.busy", "Instalando…", "Installing…"],
     ["intro.eyebrow", "Prática neste computador", "Practice on this computer"],
     [
       "intro.title",
@@ -108,6 +159,9 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
       "Comece com um conteúdo que você quer fixar.",
       "Start with something you want to remember.",
     ],
+    ["mode.group", "Como criar o teste", "How to create the test"],
+    ["mode.generate", "Gerar com IA", "Generate with AI"],
+    ["mode.manual", "Escrever eu mesmo", "Write it myself"],
     ["field.title", "Título do teste", "Test title"],
     [
       "field.titlePh",
@@ -829,6 +883,34 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
       "Seu material fica neste computador.",
       "Your material stays on this computer.",
     ],
+    ["study.open", "Área de estudo", "Study area"],
+    ["train.eyebrow", "Memória bruta", "Raw memory"],
+    ["train.title", "Raw Memory Trainers", "Raw Memory Trainers"],
+    [
+      "train.lede",
+      "Veja os dígitos, esconda a sequência e escreva o que lembra. Sem conta e sem IA.",
+      "See the digits, hide the sequence, and type what you remember. No account and no AI.",
+    ],
+    ["digit.title", "Números longos", "Long numbers"],
+    [
+      "digit.sub",
+      "Escolha o tamanho, memorize os dígitos e escreva a sequência.",
+      "Choose the length, memorize the digits, and type the sequence.",
+    ],
+    ["digit.length", "Dígitos iniciais", "Starting length"],
+    ["digit.recommend", "Recomendado: {n}", "Recommended: {n}"],
+    ["digit.start", "Mostrar sequência", "Show sequence"],
+    ["digit.hide", "Esconder e responder", "Hide and answer"],
+    ["digit.answer", "Sua sequência", "Your sequence"],
+    ["digit.answerPh", "Digite os dígitos", "Type the digits"],
+    ["digit.check", "Conferir", "Check"],
+    ["digit.right", "Correto.", "Correct."],
+    [
+      "digit.wrong",
+      "A sequência era {sequence}.",
+      "The sequence was {sequence}.",
+    ],
+    ["digit.next", "Próximo: {n} dígitos", "Next: {n} digits"],
   ];
   if (
     PHRASES.some(
@@ -868,10 +950,14 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
 
   const state = {
     lang: stored("memory-boy-lang") === "en" ? "en" : "pt",
-    activeTab: "create",
-    currentView: "create",
+    activeTab: "trainers",
+    currentView: "trainers",
+    createMode: "generate",
     health: null,
     healthError: "",
+    setupNote: "",
+    setupProgress: null,
+    digit: null,
     draft: null,
     generating: false,
     saving: false,
@@ -1073,6 +1159,8 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
     syncChrome();
     updateSourceCount();
     renderHealth();
+    syncDigitRecommendation();
+    renderDigitResult();
     renderDraft();
     renderTests();
     renderAttempts();
@@ -1327,6 +1415,7 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
     document.querySelectorAll("[data-go-create]").forEach((button) => {
       button.addEventListener("click", () => navigateTab("create"));
     });
+    dom.openStudy.addEventListener("click", () => navigateTab("create"));
   }
 
   let revealObserver = null;
@@ -1424,6 +1513,9 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
 
     if (!health && !state.healthError) {
       dom.healthDetails.append(el("p", { text: t("health.consulting") }));
+      renderSetupProgress();
+      appendSetupNote();
+      applySetupSummary();
       return;
     }
 
@@ -1469,12 +1561,13 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
       );
     }
 
-    if (
+    const installing = state.setupProgress?.status === "running";
+    const needsHint =
       !available ||
       health?.status !== "ok" ||
       !ollama.llm_installed ||
-      !ollama.embedding_installed
-    ) {
+      !ollama.embedding_installed;
+    if (needsHint && !installing) {
       const hint = el("div", { class: "setup-hint" });
       if (!available) {
         hint.append(
@@ -1506,9 +1599,233 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
       }
       hint.append(el("p", { text: t("health.after") }));
       dom.healthDetails.append(hint);
-    } else {
+    } else if (!needsHint) {
       dom.healthDetails.append(el("p", { text: t("health.readyBody") }));
     }
+    renderSetupProgress();
+    appendSetupNote();
+    applySetupSummary();
+  }
+
+  function phaseLabel(phase) {
+    if (!phase) return t("health.phase.starting");
+    const key = `health.phase.${phase}`;
+    const table = state.lang === "en" ? EN : PT;
+    return table[key] || PT[key] ? t(key) : phase;
+  }
+
+  function renderSetupProgress() {
+    const progress = state.setupProgress;
+    if (!progress || progress.status === "idle" || progress.status === "done")
+      return;
+    if (!Array.isArray(progress.models) || !progress.models.length) return;
+    const list = el("div", { class: "setup-progress" });
+    for (const model of progress.models) {
+      const percent = Math.max(
+        0,
+        Math.min(100, Math.round(Number(model.percent) || 0))
+      );
+      const known =
+        percent > 0 ||
+        model.phase === "downloading" ||
+        model.phase === "success";
+      const phase = phaseLabel(model.phase);
+      const line = model.error
+        ? `${model.name} — ${model.error}`
+        : known
+          ? `${model.name} — ${phase} ${percent}%`
+          : `${model.name} — ${phase}`;
+      const fill = el("span");
+      fill.style.width = `${percent}%`;
+      list.append(
+        el(
+          "div",
+          { class: "setup-model" },
+          el("p", { text: line }),
+          el(
+            "div",
+            {
+              class: "setup-bar",
+              role: "progressbar",
+              "aria-valuemin": "0",
+              "aria-valuemax": "100",
+              "aria-valuenow": String(percent),
+              "aria-label": model.name,
+            },
+            fill
+          )
+        )
+      );
+    }
+    dom.healthDetails.append(list);
+  }
+
+  function applySetupSummary() {
+    const progress = state.setupProgress;
+    if (progress?.status === "running") {
+      const models = progress.models || [];
+      const overall = models.length
+        ? Math.round(
+            models.reduce(
+              (sum, model) => sum + (Number(model.percent) || 0),
+              0
+            ) / models.length
+          )
+        : 0;
+      dom.healthDot.className = "status-dot checking";
+      dom.healthSummary.textContent = t("health.setup.progress", {
+        percent: overall,
+      });
+    } else if (progress?.status === "error") {
+      dom.healthDot.className = "status-dot bad";
+      dom.healthSummary.textContent = t("health.setup.failed");
+    }
+  }
+
+  function appendSetupNote() {
+    if (!state.setupNote) return;
+    dom.healthDetails.append(
+      el("p", {
+        class: "setup-message",
+        text: t(`health.setup.${state.setupNote}`),
+      })
+    );
+  }
+
+  function showOllamaDownload() {
+    window.open(OLLAMA_DOWNLOAD, "_blank", "noopener,noreferrer");
+    state.setupNote = "download";
+    renderHealth();
+  }
+
+  async function installLocalAi() {
+    const knownDown =
+      Boolean(state.healthError) ||
+      (state.health && !state.health.ollama?.available);
+    if (knownDown) {
+      showOllamaDownload();
+      return;
+    }
+    if (!state.health) await loadHealth();
+    if (state.healthError || !state.health?.ollama?.available) {
+      showOllamaDownload();
+      return;
+    }
+    const ollama = state.health.ollama;
+    if (ollama.llm_installed && ollama.embedding_installed) {
+      state.setupNote = "ready";
+      renderHealth();
+      return;
+    }
+    const result = await api("/api/setup", { method: "POST", body: {} });
+    if (result?.status === "ollama_missing") {
+      showOllamaDownload();
+      return;
+    }
+    if (result?.status === "already_ready") {
+      state.setupNote = "ready";
+      state.setupProgress = null;
+      renderHealth();
+      await loadHealth();
+      return;
+    }
+    if (result?.status !== "started")
+      throw new ApiError(t("api.failed", { status: 200 }));
+    state.setupNote = "started";
+    dom.healthToggle.setAttribute("aria-expanded", "true");
+    dom.healthPanel.hidden = false;
+    await loadHealth();
+    await refreshSetupProgress();
+    if (state.setupProgress?.status === "running") startSetupPoll();
+  }
+
+  let setupTimer = 0;
+  let setupWatching = false;
+  let setupPollBusy = false;
+
+  function clearSetupTimer() {
+    if (!setupTimer) return;
+    clearInterval(setupTimer);
+    setupTimer = 0;
+  }
+
+  function stopSetupPoll() {
+    setupWatching = false;
+    clearSetupTimer();
+  }
+
+  function startSetupPoll() {
+    setupWatching = true;
+    if (document.hidden || setupTimer) return;
+    setupTimer = setInterval(() => {
+      refreshSetupProgress();
+    }, 1000);
+  }
+
+  async function refreshSetupProgress() {
+    if (setupPollBusy) return;
+    setupPollBusy = true;
+    try {
+      const progress = await api("/api/setup");
+      if (!progress || progress.status === "idle") {
+        stopSetupPoll();
+        state.setupProgress = null;
+        renderHealth();
+        return;
+      }
+      if (progress.status === "done") {
+        stopSetupPoll();
+        state.setupProgress = null;
+        state.setupNote = "";
+        await loadHealth();
+        const installed = state.health?.ollama;
+        if (installed?.llm_installed && installed?.embedding_installed) {
+          state.setupNote = "ready";
+          renderHealth();
+        }
+        return;
+      }
+      state.setupProgress = progress;
+      if (progress.status === "error") {
+        stopSetupPoll();
+        state.setupNote = "failed";
+      }
+      renderHealth();
+    } catch {
+      /* The next tick retries. A blip should not end the download display. */
+    } finally {
+      setupPollBusy = false;
+    }
+  }
+
+  function watchSetupVisibility() {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        clearSetupTimer();
+        return;
+      }
+      if (!setupWatching) return;
+      refreshSetupProgress().finally(() => {
+        if (setupWatching && !document.hidden) startSetupPoll();
+      });
+    });
+    window.addEventListener("pagehide", stopSetupPoll);
+  }
+
+  let announcedSetup = false;
+
+  function revealSetupButton() {
+    if (announcedSetup) return;
+    const ollama = state.health?.ollama;
+    const needsSetup =
+      Boolean(state.healthError) ||
+      !ollama?.available ||
+      !ollama?.llm_installed ||
+      !ollama?.embedding_installed;
+    if (!needsSetup) return;
+    announcedSetup = true;
+    dom.healthToggle.setAttribute("aria-expanded", "true");
+    dom.healthPanel.hidden = false;
   }
 
   async function loadHealth() {
@@ -1521,6 +1838,7 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
       state.healthError = error.message;
     }
     renderHealth();
+    revealSetupButton();
   }
 
   function initHealth() {
@@ -1537,6 +1855,12 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
         loadHealth
       ).catch((error) => toast(error.message, "error"));
     });
+    dom.setupAi.addEventListener("click", () => {
+      withButtonBusy(dom.setupAi, t("health.setup.busy"), installLocalAi).catch(
+        (error) => toast(error.message, "error")
+      );
+    });
+    watchSetupVisibility();
   }
 
   /* ---------- Creation form and draft editor ---------- */
@@ -1559,6 +1883,8 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
     dom.generatorFields.disabled = generating;
     dom.generateProgress.hidden = !generating;
     dom.generateButton.setAttribute("aria-busy", String(generating));
+    dom.modeGenerate.disabled = generating;
+    dom.modeManual.disabled = generating;
     dom.addManualQuestion.disabled = generating;
     dom.manualType.disabled = generating;
     dom.draftList.inert = generating;
@@ -1567,8 +1893,29 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
     renderDraftActions();
   }
 
+  function setCreateMode(mode) {
+    if (state.generating || mode === state.createMode) return;
+    state.createMode = mode;
+    const manual = mode === "manual";
+    dom.generationControls.hidden = manual;
+    dom.modeGenerate.setAttribute("aria-pressed", String(!manual));
+    dom.modeManual.setAttribute("aria-pressed", String(manual));
+    if (!manual) return;
+    dom.generateProgress.hidden = true;
+    dom.generateMessage.hidden = true;
+    const heading = document.getElementById("draftHeading");
+    document
+      .querySelector(".draft-section")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  }
+
   async function handleGenerate(event) {
     event.preventDefault();
+    if (state.createMode === "manual") return;
     dom.generateMessage.hidden = true;
     dom.typesError.hidden = true;
     if (!dom.generatorForm.reportValidity()) return;
@@ -2146,6 +2493,8 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
   }
 
   function initCreation() {
+    dom.modeGenerate.addEventListener("click", () => setCreateMode("generate"));
+    dom.modeManual.addEventListener("click", () => setCreateMode("manual"));
     dom.generatorForm.addEventListener("submit", handleGenerate);
     dom.exampleButton.addEventListener("click", loadExample);
     dom.attachButton.addEventListener("click", () => dom.attachInput.click());
@@ -3562,6 +3911,103 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
     dom.resultContent.append(wrapper);
   }
 
+  /* ---------- Long-number memory ---------- */
+
+  function syncDigitRecommendation() {
+    if (!dom.digitRecommend) return;
+    dom.digitRecommend.textContent = t("digit.recommend", {
+      n: recommendedLength(stored(DIGIT_LOSS_KEY)),
+    });
+  }
+
+  function useRecommendedLength() {
+    dom.digitLength.value = String(recommendedLength(stored(DIGIT_LOSS_KEY)));
+  }
+
+  function startDigitRound(length) {
+    const size = clampLength(length);
+    dom.digitLength.value = String(size);
+    state.digit = {
+      length: size,
+      sequence: generateSequence(size, Math.random),
+      outcome: "",
+    };
+    dom.digitSequence.textContent = state.digit.sequence.split("").join(" ");
+    dom.digitShow.hidden = false;
+    dom.digitAnswerForm.hidden = true;
+    dom.digitAnswer.value = "";
+    dom.digitResult.hidden = true;
+    clear(dom.digitResult);
+    dom.digitHide.focus();
+  }
+
+  function hideDigitSequence() {
+    if (!state.digit?.sequence || state.digit.outcome) return;
+    dom.digitShow.hidden = true;
+    dom.digitSequence.textContent = "";
+    dom.digitAnswerForm.hidden = false;
+    dom.digitAnswer.value = "";
+    dom.digitAnswer.focus();
+  }
+
+  function renderDigitResult() {
+    const round = state.digit;
+    if (!dom.digitResult || !round?.outcome) return;
+    dom.digitShow.hidden = true;
+    dom.digitAnswerForm.hidden = true;
+    dom.digitResult.hidden = false;
+    clear(dom.digitResult);
+    if (round.outcome === "pass") {
+      dom.digitResult.append(el("p", { text: t("digit.right") }));
+      const next = Math.min(DIGIT_MAX, round.length + 1);
+      if (next > round.length) {
+        const button = el("button", {
+          class: "button primary",
+          type: "button",
+          text: t("digit.next", { n: next }),
+        });
+        button.addEventListener("click", () => startDigitRound(next));
+        dom.digitResult.append(button);
+      }
+      return;
+    }
+    dom.digitResult.append(
+      el("p", {
+        text: t("digit.wrong", {
+          sequence: round.sequence.split("").join(" "),
+        }),
+      })
+    );
+  }
+
+  function gradeDigitRound() {
+    const round = state.digit;
+    if (!round?.sequence || round.outcome) return;
+    const correct = answersMatch(round.sequence, dom.digitAnswer.value);
+    round.outcome = correct ? "pass" : "fail";
+    if (!correct) {
+      store(DIGIT_LOSS_KEY, String(round.length));
+      syncDigitRecommendation();
+    }
+    renderDigitResult();
+  }
+
+  function initDigits() {
+    useRecommendedLength();
+    dom.digitRecommend.addEventListener("click", () => {
+      useRecommendedLength();
+      dom.digitLength.focus();
+    });
+    dom.digitStart.addEventListener("click", () =>
+      startDigitRound(dom.digitLength.value)
+    );
+    dom.digitHide.addEventListener("click", hideDigitSequence);
+    dom.digitAnswerForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      gradeDigitRound();
+    });
+  }
+
   /* ---------- Startup ---------- */
 
   function cacheDom() {
@@ -3571,7 +4017,21 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
       "healthSummary",
       "healthPanel",
       "healthDetails",
+      "setupAi",
       "refreshHealth",
+      "openStudy",
+      "modeGenerate",
+      "modeManual",
+      "generationControls",
+      "digitLength",
+      "digitRecommend",
+      "digitStart",
+      "digitShow",
+      "digitSequence",
+      "digitHide",
+      "digitAnswerForm",
+      "digitAnswer",
+      "digitResult",
       "generatorForm",
       "generatorFields",
       "testTitle",
@@ -3640,6 +4100,7 @@ import { attachmentRejection, attachmentText } from "./study-file.js";
     initConfirmDialog();
     initHealth();
     initCreation();
+    initDigits();
     initPreferences();
     dom.refreshTests.addEventListener("click", () => loadTests());
     dom.refreshAttempts.addEventListener("click", () => loadAttempts());

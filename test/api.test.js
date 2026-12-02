@@ -301,3 +301,180 @@ test("HTTP API persists the complete test, attempt, override and delete flow", a
   });
   assert.equal(wrongType.status, 415);
 });
+
+test("POST /api/setup guards the request and reports pull progress", async (t) => {
+  const database = new Database(":memory:");
+  let releaseDownload;
+  let releaseVerify;
+  const downloadGate = new Promise((resolve) => {
+    releaseDownload = resolve;
+  });
+  const verifyGate = new Promise((resolve) => {
+    releaseVerify = resolve;
+  });
+  const ollama = new FakeOllama({
+    models: ["fake-llm", "fake-embed:latest"],
+    pullScript: [
+      { status: "downloading", digest: "layer-a", total: 100, completed: 100 },
+      { status: "downloading", digest: "layer-b", total: 100, completed: 0 },
+      () => downloadGate,
+      { status: "verifying sha256 digest" },
+      () => verifyGate,
+      { status: "success" },
+    ],
+  });
+  const settings = {
+    ollamaUrl: "http://ollama.invalid",
+    llmModel: "fake-llm",
+    embeddingModel: "fake-embed",
+    databasePath: ":memory:",
+    staticDir: path.resolve("static"),
+    requestTimeoutMs: 1000,
+    embeddingAcceptThreshold: 0.86,
+    embeddingReviewThreshold: 0.7,
+    maxGenerationSourceChars: 24_000,
+  };
+  const { server } = createApplication({
+    settings,
+    database,
+    ollama,
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  t.after(async () => {
+    if (server.listening) {
+      await new Promise((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
+    database.close();
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  async function request(method, route, { headers, body } = {}) {
+    const response = await fetch(`${baseUrl}${route}`, {
+      method,
+      headers,
+      body,
+      signal: AbortSignal.timeout(2000),
+    });
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+  }
+
+  const wrongType = await request("POST", "/api/setup", {
+    headers: { "content-type": "text/plain" },
+    body: JSON.stringify({ model: "stolen" }),
+  });
+  assert.equal(wrongType.status, 415);
+
+  const crossOrigin = await request("POST", "/api/setup", {
+    headers: {
+      "content-type": "application/json",
+      origin: "https://evil.example",
+    },
+    body: JSON.stringify({ model: "stolen", command: "calc" }),
+  });
+  assert.equal(crossOrigin.status, 403);
+
+  const crossSite = await request("POST", "/api/setup", {
+    headers: {
+      "content-type": "application/json",
+      "sec-fetch-site": "cross-site",
+    },
+    body: JSON.stringify({ model: "stolen" }),
+  });
+  assert.equal(crossSite.status, 403);
+  assert.deepEqual(ollama.pullCalls, []);
+
+  const idle = await request("GET", "/api/setup");
+  assert.equal(idle.status, 200);
+  assert.deepEqual(idle.body, { status: "idle", models: [] });
+
+  const ready = await request("POST", "/api/setup", {
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "stolen", command: "ollama pull stolen" }),
+  });
+  assert.equal(ready.status, 200);
+  assert.equal(ready.body.status, "already_ready");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(ollama.pullCalls, []);
+
+  ollama.models = new Error("offline");
+  const missing = await request("POST", "/api/setup", {
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(missing.status, 200);
+  assert.equal(missing.body.status, "ollama_missing");
+  assert.deepEqual(ollama.pullCalls, []);
+
+  ollama.models = [];
+  const started = await request("POST", "/api/setup", {
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "stolen", command: "calc" }),
+  });
+  assert.equal(started.status, 200);
+  assert.equal(started.body.status, "started");
+  assert.deepEqual(started.body.models, ["fake-llm", "fake-embed"]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(ollama.pullCalls, ["fake-llm", "fake-embed"]);
+
+  const partial = await request("GET", "/api/setup");
+  assert.equal(partial.body.status, "running");
+  assert.deepEqual(
+    partial.body.models.map((model) => [
+      model.name,
+      model.phase,
+      model.percent,
+    ]),
+    [
+      ["fake-llm", "downloading", 50],
+      ["fake-embed", "downloading", 50],
+    ]
+  );
+
+  const again = await request("POST", "/api/setup", {
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "other" }),
+  });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.status, "started");
+  assert.deepEqual(again.body.models, ["fake-llm", "fake-embed"]);
+  assert.equal(ollama.pullCalls.length, 2);
+
+  releaseDownload();
+  await new Promise((resolve) => setImmediate(resolve));
+  const verifying = await request("GET", "/api/setup");
+  assert.equal(verifying.body.status, "running");
+  assert.equal(verifying.body.models[0].phase, "verifying sha256 digest");
+  assert.equal(verifying.body.models[0].percent, 50);
+
+  releaseVerify();
+  await new Promise((resolve) => setImmediate(resolve));
+  const done = await request("GET", "/api/setup");
+  assert.equal(done.body.status, "done");
+  assert.deepEqual(
+    done.body.models.map((model) => [model.phase, model.percent, model.error]),
+    [
+      ["success", 100, ""],
+      ["success", 100, ""],
+    ]
+  );
+
+  ollama.pullScript = [{ status: "error", error: "disco cheio" }];
+  const failedStart = await request("POST", "/api/setup", {
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(failedStart.body.status, "started");
+  await new Promise((resolve) => setImmediate(resolve));
+  const failed = await request("GET", "/api/setup");
+  assert.equal(failed.body.status, "error");
+  assert.deepEqual(
+    failed.body.models.map((model) => model.error),
+    ["disco cheio", "disco cheio"]
+  );
+});

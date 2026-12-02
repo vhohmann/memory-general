@@ -392,15 +392,49 @@ html.js [data-reveal].is-visible {
 }
 .health-panel {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  max-height: 240px;
+  max-height: 320px;
   margin-top: 8px;
   padding: 16px;
   overflow: auto;
   border-radius: 8px;
   background: var(--surface-3);
+}
+.health-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
+}
+.health-panel .setup-message {
+  color: var(--ink);
+  font-weight: 600;
+}
+.setup-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.health-panel .setup-model p {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+.setup-bar {
+  height: 4px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #272727;
+}
+.setup-bar > span {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transition: width 300ms var(--ease);
 }
 .health-panel .button {
   flex: 0 0 auto;
@@ -503,6 +537,46 @@ html.js [data-reveal].is-visible {
   justify-content: space-between;
   gap: 24px;
   margin-bottom: 32px;
+}
+.create-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+.create-mode .button[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--bg);
+}
+.trainer-card {
+  max-width: 40rem;
+  padding: 24px 24px 32px;
+}
+.digit-length {
+  max-width: 8rem;
+}
+.digit-sequence {
+  margin: 0 0 16px;
+  padding: 24px 16px;
+  border-radius: 8px;
+  background: var(--surface-1);
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 40px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.digit-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 16px;
+}
+.digit-result p {
+  margin: 0;
 }
 .page-intro > div,
 .page-intro h1,
@@ -1873,6 +1947,9 @@ progress::-moz-progress-bar {
     align-items: stretch;
     flex-direction: column;
   }
+  .health-actions {
+    order: -1;
+  }
   .page-intro {
     align-items: flex-start;
     flex-direction: column;
@@ -1972,7 +2049,8 @@ progress::-moz-progress-bar {
     animation: none;
   }
   .chevron,
-  .button:active {
+  .button:active,
+  .setup-bar > span {
     transition: none;
   }
   .button:not(:disabled):active {

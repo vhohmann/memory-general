@@ -44,12 +44,24 @@
         >
           <button
             class="tab"
-            id="tab-create"
+            id="tab-trainers"
             type="button"
             role="tab"
             aria-selected="true"
+            aria-controls="view-trainers"
+            data-tab="trainers"
+          >
+            <span data-i18n="tab.trainers">Raw Memory Trainers</span>
+          </button>
+          <button
+            class="tab"
+            id="tab-create"
+            type="button"
+            role="tab"
+            aria-selected="false"
             aria-controls="view-create"
             data-tab="create"
+            tabindex="-1"
           >
             <span class="icon icon-sparkle" aria-hidden="true"></span>
             <span data-i18n="tab.create">Criar teste</span>
@@ -128,23 +140,148 @@
         hidden
       >
         <div id="healthDetails"></div>
-        <button
-          class="button small secondary"
-          id="refreshHealth"
-          type="button"
-          data-i18n="health.refresh"
-        >
-          Verificar novamente
-        </button>
+        <div class="health-actions">
+          <button
+            class="button small primary"
+            id="setupAi"
+            type="button"
+            data-i18n="health.setup"
+          >
+            Instalar a IA local
+          </button>
+          <button
+            class="button small secondary"
+            id="refreshHealth"
+            type="button"
+            data-i18n="health.refresh"
+          >
+            Verificar novamente
+          </button>
+        </div>
       </section>
     </header>
 
     <main class="app-shell" id="mainContent">
       <section
         class="app-view"
+        id="view-trainers"
+        role="tabpanel"
+        aria-labelledby="tab-trainers"
+      >
+        <div class="page-intro" data-reveal>
+          <div>
+            <p class="eyebrow" data-i18n="train.eyebrow">Memória bruta</p>
+            <h1 data-i18n="train.title">Raw Memory Trainers</h1>
+            <p class="lede" data-i18n="train.lede">
+              Veja os dígitos, esconda a sequência e escreva o que lembra. Sem
+              conta e sem IA.
+            </p>
+          </div>
+          <button
+            class="button primary"
+            id="openStudy"
+            type="button"
+            data-i18n="study.open"
+          >
+            Área de estudo
+          </button>
+        </div>
+
+        <section
+          class="card trainer-card"
+          data-reveal
+          aria-labelledby="digitTitle"
+        >
+          <div class="card-heading">
+            <h2 id="digitTitle" data-i18n="digit.title">Números longos</h2>
+            <p data-i18n="digit.sub">
+              Escolha o tamanho, memorize os dígitos e escreva a sequência.
+            </p>
+          </div>
+          <div class="digit-setup">
+            <div class="field digit-length">
+              <label for="digitLength" data-i18n="digit.length"
+                >Dígitos iniciais</label
+              >
+              <input
+                id="digitLength"
+                type="number"
+                min="3"
+                max="12"
+                step="1"
+                value="4"
+                inputmode="numeric"
+              />
+            </div>
+            <div class="form-actions">
+              <button
+                class="button secondary"
+                id="digitRecommend"
+                type="button"
+                data-i18n="digit.recommend"
+              >
+                Recomendado: 4
+              </button>
+              <button
+                class="button primary"
+                id="digitStart"
+                type="button"
+                data-i18n="digit.start"
+              >
+                Mostrar sequência
+              </button>
+            </div>
+          </div>
+          <div id="digitShow" hidden>
+            <p class="digit-sequence" id="digitSequence"></p>
+            <button
+              class="button primary"
+              id="digitHide"
+              type="button"
+              data-i18n="digit.hide"
+            >
+              Esconder e responder
+            </button>
+          </div>
+          <form id="digitAnswerForm" hidden>
+            <div class="field">
+              <label for="digitAnswer" data-i18n="digit.answer"
+                >Sua sequência</label
+              >
+              <input
+                id="digitAnswer"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                spellcheck="false"
+                data-i18n-placeholder="digit.answerPh"
+                placeholder="Digite os dígitos"
+              />
+            </div>
+            <button
+              class="button primary"
+              type="submit"
+              data-i18n="digit.check"
+            >
+              Conferir
+            </button>
+          </form>
+          <div
+            class="digit-result"
+            id="digitResult"
+            role="status"
+            aria-live="polite"
+            hidden
+          ></div>
+        </section>
+      </section>
+
+      <section
+        class="app-view"
         id="view-create"
         role="tabpanel"
         aria-labelledby="tab-create"
+        hidden
       >
         <div class="page-intro" data-reveal>
           <div>
@@ -163,6 +300,32 @@
             ><span class="status-dot ok" aria-hidden="true"></span>
             <span data-i18n="intro.local">Neste computador</span></span
           >
+        </div>
+
+        <div
+          class="create-mode"
+          role="group"
+          data-i18n-aria="mode.group"
+          aria-label="Como criar o teste"
+        >
+          <button
+            class="button secondary"
+            id="modeGenerate"
+            type="button"
+            aria-pressed="true"
+            data-i18n="mode.generate"
+          >
+            Gerar com IA
+          </button>
+          <button
+            class="button secondary"
+            id="modeManual"
+            type="button"
+            aria-pressed="false"
+            data-i18n="mode.manual"
+          >
+            Escrever eu mesmo
+          </button>
         </div>
 
         <div class="create-layout" data-reveal>
@@ -192,165 +355,180 @@
                 />
               </div>
 
-              <div class="field">
-                <div class="label-row">
-                  <label for="sourceText" data-i18n="source.label"
-                    >Material de estudo</label
+              <div id="generationControls">
+                <div class="field">
+                  <div class="label-row">
+                    <label for="sourceText" data-i18n="source.label"
+                      >Material de estudo</label
+                    >
+                    <div class="label-tools">
+                      <button
+                        class="button small ghost"
+                        id="attachButton"
+                        type="button"
+                        data-i18n="attach.button"
+                      >
+                        Anexar texto
+                      </button>
+                      <span class="character-count" id="sourceCount"
+                        >0 caracteres</span
+                      >
+                    </div>
+                  </div>
+                  <textarea
+                    id="sourceText"
+                    name="source_text"
+                    class="source-input"
+                    data-i18n-placeholder="source.placeholder"
+                    placeholder="Cole aqui o texto, o resumo ou as anotações."
+                    required
+                  ></textarea>
+                  <input
+                    id="attachInput"
+                    type="file"
+                    accept=".txt,.md,text/plain,text/markdown"
+                    hidden
+                  />
+                  <p class="hint" data-i18n="source.hint">
+                    O material é enviado apenas ao servidor local do Memory Boy.
+                  </p>
+                </div>
+
+                <fieldset class="field nested-fieldset">
+                  <legend data-i18n="types.legend">Tipos de questão</legend>
+                  <div class="type-options">
+                    <label class="type-option">
+                      <input
+                        type="checkbox"
+                        name="question_types"
+                        value="short_answer"
+                        checked
+                      />
+                      <span
+                        ><strong data-i18n="type.short_answer"
+                          >Memorização</strong
+                        ><small data-i18n="type.short_answerHint"
+                          >Resposta curta, com os conceitos centrais</small
+                        ></span
+                      >
+                    </label>
+                    <label class="type-option">
+                      <input
+                        type="checkbox"
+                        name="question_types"
+                        value="multiple_choice"
+                      />
+                      <span
+                        ><strong data-i18n="type.multiple_choice"
+                          >Múltipla escolha</strong
+                        ><small data-i18n="type.multiple_choiceHint"
+                          >Alternativas para reconhecer</small
+                        ></span
+                      >
+                    </label>
+                    <label class="type-option">
+                      <input
+                        type="checkbox"
+                        name="question_types"
+                        value="true_false"
+                      />
+                      <span
+                        ><strong data-i18n="type.true_false"
+                          >Verdadeiro ou falso</strong
+                        ><small data-i18n="type.true_falseHint"
+                          >Afirmações rápidas</small
+                        ></span
+                      >
+                    </label>
+                    <label class="type-option">
+                      <input
+                        type="checkbox"
+                        name="question_types"
+                        value="essay"
+                      />
+                      <span
+                        ><strong data-i18n="type.essay">Dissertativa</strong
+                        ><small data-i18n="type.essayHint"
+                          >Explique com suas palavras</small
+                        ></span
+                      >
+                    </label>
+                  </div>
+                  <p
+                    class="field-error"
+                    id="typesError"
+                    role="alert"
+                    data-i18n="types.error"
+                    hidden
                   >
-                  <div class="label-tools">
-                    <button
-                      class="button small ghost"
-                      id="attachButton"
-                      type="button"
-                      data-i18n="attach.button"
+                    Selecione pelo menos um tipo de questão.
+                  </p>
+                </fieldset>
+
+                <div class="form-row">
+                  <div class="field">
+                    <label for="questionCount" data-i18n="count.label"
+                      >Quantidade</label
                     >
-                      Anexar texto
-                    </button>
-                    <span class="character-count" id="sourceCount"
-                      >0 caracteres</span
+                    <select id="questionCount" name="question_count">
+                      <option value="3" data-i18n="count.3">3 questões</option>
+                      <option value="5" data-i18n="count.5" selected>
+                        5 questões
+                      </option>
+                      <option value="8" data-i18n="count.8">8 questões</option>
+                      <option value="10" data-i18n="count.10">
+                        10 questões
+                      </option>
+                      <option value="15" data-i18n="count.15">
+                        15 questões
+                      </option>
+                      <option value="20" data-i18n="count.20">
+                        20 questões
+                      </option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="difficulty" data-i18n="difficulty.label"
+                      >Dificuldade</label
                     >
+                    <select id="difficulty" name="difficulty">
+                      <option value="facil" data-i18n="difficulty.facil">
+                        Fácil
+                      </option>
+                      <option
+                        value="medio"
+                        data-i18n="difficulty.medio"
+                        selected
+                      >
+                        Média
+                      </option>
+                      <option value="dificil" data-i18n="difficulty.dificil">
+                        Difícil
+                      </option>
+                    </select>
                   </div>
                 </div>
-                <textarea
-                  id="sourceText"
-                  name="source_text"
-                  class="source-input"
-                  data-i18n-placeholder="source.placeholder"
-                  placeholder="Cole aqui o texto, o resumo ou as anotações."
-                  required
-                ></textarea>
-                <input
-                  id="attachInput"
-                  type="file"
-                  accept=".txt,.md,text/plain,text/markdown"
-                  hidden
-                />
-                <p class="hint" data-i18n="source.hint">
-                  O material é enviado apenas ao servidor local do Memory Boy.
-                </p>
-              </div>
 
-              <fieldset class="field nested-fieldset">
-                <legend data-i18n="types.legend">Tipos de questão</legend>
-                <div class="type-options">
-                  <label class="type-option">
-                    <input
-                      type="checkbox"
-                      name="question_types"
-                      value="short_answer"
-                      checked
-                    />
-                    <span
-                      ><strong data-i18n="type.short_answer">Memorização</strong
-                      ><small data-i18n="type.short_answerHint"
-                        >Resposta curta, com os conceitos centrais</small
-                      ></span
-                    >
-                  </label>
-                  <label class="type-option">
-                    <input
-                      type="checkbox"
-                      name="question_types"
-                      value="multiple_choice"
-                    />
-                    <span
-                      ><strong data-i18n="type.multiple_choice"
-                        >Múltipla escolha</strong
-                      ><small data-i18n="type.multiple_choiceHint"
-                        >Alternativas para reconhecer</small
-                      ></span
-                    >
-                  </label>
-                  <label class="type-option">
-                    <input
-                      type="checkbox"
-                      name="question_types"
-                      value="true_false"
-                    />
-                    <span
-                      ><strong data-i18n="type.true_false"
-                        >Verdadeiro ou falso</strong
-                      ><small data-i18n="type.true_falseHint"
-                        >Afirmações rápidas</small
-                      ></span
-                    >
-                  </label>
-                  <label class="type-option">
-                    <input
-                      type="checkbox"
-                      name="question_types"
-                      value="essay"
-                    />
-                    <span
-                      ><strong data-i18n="type.essay">Dissertativa</strong
-                      ><small data-i18n="type.essayHint"
-                        >Explique com suas palavras</small
-                      ></span
-                    >
-                  </label>
-                </div>
-                <p
-                  class="field-error"
-                  id="typesError"
-                  role="alert"
-                  data-i18n="types.error"
-                  hidden
-                >
-                  Selecione pelo menos um tipo de questão.
-                </p>
-              </fieldset>
-
-              <div class="form-row">
-                <div class="field">
-                  <label for="questionCount" data-i18n="count.label"
-                    >Quantidade</label
+                <div class="form-actions">
+                  <button
+                    class="button primary generate-button"
+                    id="generateButton"
+                    type="submit"
                   >
-                  <select id="questionCount" name="question_count">
-                    <option value="3" data-i18n="count.3">3 questões</option>
-                    <option value="5" data-i18n="count.5" selected>
-                      5 questões
-                    </option>
-                    <option value="8" data-i18n="count.8">8 questões</option>
-                    <option value="10" data-i18n="count.10">10 questões</option>
-                    <option value="15" data-i18n="count.15">15 questões</option>
-                    <option value="20" data-i18n="count.20">20 questões</option>
-                  </select>
-                </div>
-                <div class="field">
-                  <label for="difficulty" data-i18n="difficulty.label"
-                    >Dificuldade</label
+                    <span class="icon icon-sparkle" aria-hidden="true"></span>
+                    <span data-i18n="generate.submit"
+                      >Gerar rascunho com IA</span
+                    >
+                  </button>
+                  <button
+                    class="button ghost"
+                    id="exampleButton"
+                    type="button"
+                    data-i18n="generate.example"
                   >
-                  <select id="difficulty" name="difficulty">
-                    <option value="facil" data-i18n="difficulty.facil">
-                      Fácil
-                    </option>
-                    <option value="medio" data-i18n="difficulty.medio" selected>
-                      Média
-                    </option>
-                    <option value="dificil" data-i18n="difficulty.dificil">
-                      Difícil
-                    </option>
-                  </select>
+                    Usar exemplo
+                  </button>
                 </div>
-              </div>
-
-              <div class="form-actions">
-                <button
-                  class="button primary generate-button"
-                  id="generateButton"
-                  type="submit"
-                >
-                  <span class="icon icon-sparkle" aria-hidden="true"></span>
-                  <span data-i18n="generate.submit">Gerar rascunho com IA</span>
-                </button>
-                <button
-                  class="button ghost"
-                  id="exampleButton"
-                  type="button"
-                  data-i18n="generate.example"
-                >
-                  Usar exemplo
-                </button>
               </div>
             </fieldset>
 
