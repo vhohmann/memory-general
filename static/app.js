@@ -1,9 +1,23 @@
 import { attachmentRejection, attachmentText } from "./study-file.js";
 import {
+  clampSequenceLength,
+  COLOR_FLASH_MS,
+  COLOR_GAP_MS,
+  COLOR_MAX,
+  extendColorSequence,
+  generateColorSequence,
+  recommendedSequenceLength,
+  sequenceLabel,
+  sequencesMatch,
+} from "./color-sequence.js";
+import {
   answersMatch,
   clampLength,
+  countdownProgress,
+  countdownSeconds,
   DIGIT_MAX,
   generateSequence,
+  MEMORIZE_SECONDS,
   recommendedLength,
 } from "./digit-span.js";
 
@@ -18,8 +32,9 @@ import {
     "true_false",
     "essay",
   ];
-  const DIGIT_LOSS_KEY = "memory-boy-digit-loss";
   const OLLAMA_DOWNLOAD = "https://ollama.com/download";
+  const DIGIT_LOSS_KEY = "memory-boy-digit-loss";
+  const COLOR_LOSS_KEY = "memory-boy-color-loss";
   const PHRASES = [
     ["skip", "Pular para o conteúdo", "Skip to content"],
     ["brand.tagline", "Estudo com IA local", "Study with local AI"],
@@ -141,6 +156,66 @@ import {
       "The configured models are already installed.",
     ],
     ["health.setup.busy", "Instalando…", "Installing…"],
+    ["health.remoteReady", "{provider}: {model}", "{provider}: {model}"],
+    [
+      "health.remoteNeedsKey",
+      "{provider}: falta chave",
+      "{provider}: key missing",
+    ],
+    [
+      "health.remoteHeading",
+      "API externa ativa ({provider})",
+      "External API active ({provider})",
+    ],
+    [
+      "health.remoteBody",
+      "Geração e correção por IA usam {provider} ({model}). Testes e resultados continuam salvos neste computador.",
+      "AI generation and grading use {provider} ({model}). Tests and results stay saved on this computer.",
+    ],
+    [
+      "health.remoteNoKeyBody",
+      "Informe a chave de API de {provider} abaixo ou defina a variável de ambiente correspondente no servidor.",
+      "Enter the {provider} API key below or set the corresponding environment variable on the server.",
+    ],
+    ["ai.title", "Provedor e modelo de IA", "AI provider and model"],
+    ["ai.provider", "Provedor", "Provider"],
+    ["ai.model", "Modelo", "Model"],
+    ["ai.apiKey", "Chave de API", "API key"],
+    [
+      "ai.apiKeyPh",
+      "Cole a chave para salvar ou atualizar",
+      "Paste key to save or update",
+    ],
+    ["ai.save", "Salvar provedor", "Save provider"],
+    ["ai.saving", "Salvando…", "Saving…"],
+    ["ai.saved", "Configuração de IA atualizada.", "AI settings updated."],
+    ["ai.clearKey", "Remover chave salva", "Remove saved key"],
+    ["ai.keyCleared", "Chave salva removida.", "Saved key removed."],
+    [
+      "ai.keySaved",
+      "Chave salva neste computador ({hint}). Deixe em branco para manter.",
+      "Key saved on this computer ({hint}). Leave blank to keep it.",
+    ],
+    [
+      "ai.keyEnv",
+      "Usando chave da variável de ambiente ({hint}). Salvar uma nova aqui sobrescreve.",
+      "Using key from environment variable ({hint}). Saving one here overrides it.",
+    ],
+    [
+      "ai.keyNone",
+      "Nenhuma chave configurada para este provedor.",
+      "No key configured for this provider.",
+    ],
+    [
+      "ai.privacyLocal",
+      "Com Ollama, o texto de estudo e as respostas permanecem apenas neste computador.",
+      "With Ollama, study material and answers stay on this computer.",
+    ],
+    [
+      "ai.privacyRemote",
+      "Atenção: com {provider}, os textos enviados para gerar ou corrigir questões vão para a API desse provedor. A chave fica salva apenas no banco local.",
+      "Note: with {provider}, text sent to generate or grade questions is sent to that provider's API. Your key is stored only in the local database.",
+    ],
     ["intro.eyebrow", "Prática neste computador", "Practice on this computer"],
     [
       "intro.title",
@@ -149,8 +224,8 @@ import {
     ],
     [
       "intro.lede",
-      "Cole o texto, escolha o formato e revise o rascunho antes de salvar. A correção roda na IA local.",
-      "Paste the text, choose the format, and review the draft before saving. Grading runs on the local AI.",
+      "Cole o seu material ou descreva um tema, escolha o formato e revise o rascunho antes de salvar. A correção roda na IA local.",
+      "Paste your material or describe a topic, choose the format, and review the draft before saving. Grading runs on the local AI.",
     ],
     ["intro.local", "Neste computador", "On this computer"],
     ["create.title", "Monte seu teste", "Build your test"],
@@ -160,7 +235,8 @@ import {
       "Start with something you want to remember.",
     ],
     ["mode.group", "Como criar o teste", "How to create the test"],
-    ["mode.generate", "Gerar com IA", "Generate with AI"],
+    ["mode.material", "Com meu material", "From my material"],
+    ["mode.prompt", "Com um tema (IA)", "From a topic (AI)"],
     ["mode.manual", "Escrever eu mesmo", "Write it myself"],
     ["field.title", "Título do teste", "Test title"],
     [
@@ -178,6 +254,17 @@ import {
       "source.hint",
       "O material é enviado apenas ao servidor local do Memory Boy.",
       "The material is sent only to the Memory Boy server on this computer.",
+    ],
+    ["prompt.label", "Tema ou instrução", "Topic or instruction"],
+    [
+      "prompt.placeholder",
+      "Ex.: Causas da Revolução Francesa, células para o 9º ano…",
+      "E.g. Causes of the French Revolution, cells for 9th grade…",
+    ],
+    [
+      "prompt.hint",
+      "A IA cria as questões com o próprio conhecimento, no idioma do seu pedido. Revise tudo antes de salvar.",
+      "The AI writes the questions from its own knowledge, in the language of your request. Review everything before saving.",
     ],
     ["source.count", "{n} caracteres", "{n} characters"],
     ["attach.button", "Anexar texto", "Attach text"],
@@ -296,6 +383,21 @@ import {
       "{n} questions created. Review the draft before saving.",
     ],
     [
+      "generate.addedOne",
+      "{n} questão adicionada ao rascunho.",
+      "{n} question added to the draft.",
+    ],
+    [
+      "generate.addedMany",
+      "{n} questões adicionadas ao rascunho.",
+      "{n} questions added to the draft.",
+    ],
+    [
+      "generate.moreBusy",
+      "Buscando mais questões…",
+      "Fetching more questions…",
+    ],
+    [
       "example.title",
       "Fotossíntese, revisão essencial",
       "Photosynthesis, essential review",
@@ -383,6 +485,7 @@ import {
     ],
     ["manual.typeAria", "Tipo da questão manual", "Manual question type"],
     ["manual.add", "Adicionar questão", "Add question"],
+    ["draft.addMore", "Gerar mais questões", "Generate more questions"],
     ["draft.save", "Salvar teste", "Save test"],
     ["draft.saving", "Salvando…", "Saving…"],
     ["editor.delete", "Excluir", "Delete"],
@@ -888,15 +991,34 @@ import {
     ["train.title", "Raw Memory Trainers", "Raw Memory Trainers"],
     [
       "train.lede",
-      "Veja os dígitos, esconda a sequência e escreva o que lembra. Sem conta e sem IA.",
-      "See the digits, hide the sequence, and type what you remember. No account and no AI.",
+      "Dois jogos de memória bruta, aqui mesmo na página. Sem conta e sem IA.",
+      "Two raw memory games, right here on the page. No account and no AI.",
+    ],
+    ["trainer.play", "Jogar", "Play"],
+    ["trainer.close", "Recolher", "Collapse"],
+    ["stage.label", "Área de jogo", "Game area"],
+    [
+      "stage.placeholder",
+      "Escolha um jogo à esquerda.",
+      "Choose a game on the left.",
+    ],
+    [
+      "stage.placeholderBody",
+      "O jogo aparece aqui, nesta área separada.",
+      "The game appears here, in this separate area.",
     ],
     ["digit.title", "Números longos", "Long numbers"],
     [
       "digit.sub",
-      "Escolha o tamanho, memorize os dígitos e escreva a sequência.",
-      "Choose the length, memorize the digits, and type the sequence.",
+      "Escolha o tamanho, memorize por 10 segundos e escreva a sequência.",
+      "Pick the length, memorize for 10 seconds, and type the sequence.",
     ],
+    [
+      "digit.windowHint",
+      "Você tem 10 segundos para memorizar antes de responder.",
+      "You have 10 seconds to memorize before answering.",
+    ],
+    ["digit.limitHint", "10 segundos para memorizar", "10 seconds to memorize"],
     ["digit.length", "Dígitos iniciais", "Starting length"],
     ["digit.recommend", "Recomendado: {n}", "Recommended: {n}"],
     ["digit.start", "Mostrar sequência", "Show sequence"],
@@ -911,6 +1033,44 @@ import {
       "The sequence was {sequence}.",
     ],
     ["digit.next", "Próximo: {n} dígitos", "Next: {n} digits"],
+    ["digit.countdownUnit", "segundos para memorizar", "seconds to memorize"],
+    [
+      "digit.autoHidden",
+      "Tempo esgotado — a sequência foi escondida.",
+      "Time is up — the sequence was hidden.",
+    ],
+    ["color.title", "Sequência de cores", "Color sequence"],
+    [
+      "color.sub",
+      "Veja as cores piscarem em ordem e repita a sequência.",
+      "Watch the colors flash in order and repeat the sequence.",
+    ],
+    [
+      "color.hint",
+      "Cada cor aparece por cerca de 400 milissegundos. Repita na mesma ordem para avançar.",
+      "Each color shows for about 400 milliseconds. Repeat the order to advance.",
+    ],
+    ["color.length", "Sequência inicial", "Starting length"],
+    ["color.tile", "Posição {n}", "Position {n}"],
+    ["color.board", "Botões de cor", "Color buttons"],
+    ["color.start", "Ver sequência", "Watch sequence"],
+    ["color.idle", "Pronto para começar", "Ready when you are"],
+    ["color.watching", "Memorize a sequência.", "Memorize the sequence."],
+    ["color.yourTurn", "Sua vez: {n} de {total}", "Your turn: {n} of {total}"],
+    ["color.right", "Correto!", "Correct!"],
+    ["color.failPhase", "Errado — tente de novo.", "Wrong — try again."],
+    [
+      "color.wrong",
+      "A sequência era {sequence}.",
+      "The sequence was {sequence}.",
+    ],
+    ["color.next", "Próximo: {n} cores", "Next: {n} colors"],
+    [
+      "color.grew",
+      "A sequência cresceu para {total} cores.",
+      "The sequence grew to {total} colors.",
+    ],
+    ["color.retry", "Tentar de novo", "Try again"],
   ];
   if (
     PHRASES.some(
@@ -952,12 +1112,14 @@ import {
     lang: stored("memory-boy-lang") === "en" ? "en" : "pt",
     activeTab: "trainers",
     currentView: "trainers",
-    createMode: "generate",
+    createMode: "material",
     health: null,
     healthError: "",
+    aiSettings: null,
     setupNote: "",
     setupProgress: null,
     digit: null,
+    colorGame: null,
     draft: null,
     generating: false,
     saving: false,
@@ -1125,8 +1287,8 @@ import {
     store("memory-boy-theme", light ? "light" : "dark");
     const scheme = document.querySelector('meta[name="color-scheme"]');
     const color = document.querySelector('meta[name="theme-color"]');
-    if (scheme) scheme.content = light ? "light" : "dark";
-    if (color) color.content = light ? "#ffffff" : "#000000";
+    if (scheme) scheme.content = "light";
+    if (color) color.content = light ? "#f7f9fb" : "#d5dde6";
     syncChrome();
   }
 
@@ -1158,9 +1320,16 @@ import {
     });
     syncChrome();
     updateSourceCount();
+    dom.colorBoard?.querySelectorAll(".color-tile").forEach((tile, index) => {
+      tile.setAttribute("aria-label", t("color.tile", { n: index + 1 }));
+    });
     renderHealth();
+    syncAiForm(dom.aiProvider?.value);
     syncDigitRecommendation();
     renderDigitResult();
+    syncColorRecommendation();
+    renderColorPhase();
+    renderColorResult();
     renderDraft();
     renderTests();
     renderAttempts();
@@ -1352,6 +1521,7 @@ import {
       button.setAttribute("aria-selected", String(selected));
       button.tabIndex = selected ? 0 : -1;
     });
+    placeTabIndicator(false);
     if (focusHeading) {
       const heading = dom[`view-${view}`]?.querySelector("h1");
       if (heading) {
@@ -1394,8 +1564,36 @@ import {
     if (tab === "results") loadAttempts();
   }
 
+  function placeTabIndicator(immediate) {
+    const tabs = document.querySelector(".tabs");
+    const indicator = document.querySelector(".tab-indicator");
+    const selected = document.querySelector('.tab[aria-selected="true"]');
+    if (!tabs || !indicator || !selected || !globalThis.Motion?.animate) return;
+    const tabsBox = tabs.getBoundingClientRect();
+    const box = selected.getBoundingClientRect();
+    indicator.style.width = `${box.width}px`;
+    const reduce = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    Motion.animate(
+      indicator,
+      { x: box.left - tabsBox.left, y: box.bottom - tabsBox.top - 3 },
+      immediate || reduce
+        ? { duration: 0 }
+        : { type: "spring", bounce: 0, visualDuration: 0.22 }
+    );
+  }
+
   function initNavigation() {
+    const tablist = document.querySelector(".tabs");
+    tablist?.classList.add("has-indicator");
     const tabs = Array.from(document.querySelectorAll(".tab"));
+    if (tablist && globalThis.ResizeObserver) {
+      const observer = new ResizeObserver(() => placeTabIndicator(true));
+      observer.observe(tablist);
+      tabs.forEach((button) => observer.observe(button));
+    }
+    placeTabIndicator(true);
     tabs.forEach((button, index) => {
       button.addEventListener("click", () => navigateTab(button.dataset.tab));
       button.addEventListener("keydown", (event) => {
@@ -1492,10 +1690,24 @@ import {
 
   /* ---------- Local model health ---------- */
 
+  const PROVIDER_NAMES = {
+    ollama: "Ollama (local)",
+    openai: "OpenAI",
+    anthropic: "Anthropic",
+    gemini: "Google Gemini",
+  };
+
+  function providerLabel(id) {
+    return PROVIDER_NAMES[id] || id || "Ollama";
+  }
+
   function renderHealth() {
     const health = state.health;
+    const ai = health?.ai || null;
+    const remote = Boolean(ai?.remote);
     dom.healthDot.className = "status-dot";
     clear(dom.healthDetails);
+    if (dom.setupAi) dom.setupAi.hidden = remote;
 
     if (state.healthError) {
       dom.healthDot.classList.add("bad");
@@ -1503,6 +1715,19 @@ import {
     } else if (!health) {
       dom.healthDot.classList.add("checking");
       dom.healthSummary.textContent = t("health.summaryChecking");
+    } else if (remote) {
+      if (ai.ready) {
+        dom.healthDot.classList.add("ok");
+        dom.healthSummary.textContent = t("health.remoteReady", {
+          provider: providerLabel(ai.provider),
+          model: ai.model,
+        });
+      } else {
+        dom.healthDot.classList.add("degraded");
+        dom.healthSummary.textContent = t("health.remoteNeedsKey", {
+          provider: providerLabel(ai.provider),
+        });
+      }
     } else if (health.status === "ok" && health.ollama?.available) {
       dom.healthDot.classList.add("ok");
       dom.healthSummary.textContent = t("health.summaryReady");
@@ -1516,6 +1741,21 @@ import {
       renderSetupProgress();
       appendSetupNote();
       applySetupSummary();
+      return;
+    }
+
+    if (remote && !state.healthError) {
+      const label = providerLabel(ai.provider);
+      dom.healthDetails.append(
+        el("h2", { text: t("health.remoteHeading", { provider: label }) })
+      );
+      dom.healthDetails.append(
+        el("p", {
+          text: ai.ready
+            ? t("health.remoteBody", { provider: label, model: ai.model })
+            : t("health.remoteNoKeyBody", { provider: label }),
+        })
+      );
       return;
     }
 
@@ -1816,6 +2056,13 @@ import {
 
   function revealSetupButton() {
     if (announcedSetup) return;
+    if (state.health?.ai?.remote) {
+      if (state.health.ai.ready) return;
+      announcedSetup = true;
+      dom.healthToggle.setAttribute("aria-expanded", "true");
+      dom.healthPanel.hidden = false;
+      return;
+    }
     const ollama = state.health?.ollama;
     const needsSetup =
       Boolean(state.healthError) ||
@@ -1828,6 +2075,81 @@ import {
     dom.healthPanel.hidden = false;
   }
 
+  function providerEntry(providerId) {
+    return (
+      state.aiSettings?.providers?.find((item) => item.id === providerId) ||
+      null
+    );
+  }
+
+  function syncAiForm(selectedProvider, { resetModel = false } = {}) {
+    if (!dom.aiProvider || !dom.aiModel) return;
+    const provider =
+      selectedProvider ||
+      state.aiSettings?.provider ||
+      dom.aiProvider.value ||
+      "ollama";
+    dom.aiProvider.value = provider;
+    const info = providerEntry(provider);
+    if (info) {
+      dom.aiModel.placeholder = info.default_model || "";
+      if (resetModel || !dom.aiModel.value.trim()) {
+        dom.aiModel.value = info.model || info.default_model || "";
+      }
+    }
+    const remote = provider !== "ollama";
+    if (dom.aiKeyField) dom.aiKeyField.hidden = !remote;
+    if (dom.clearAiKey)
+      dom.clearAiKey.hidden = !remote || info?.key_source !== "saved";
+    if (dom.aiKeyStatus) {
+      if (!remote) dom.aiKeyStatus.textContent = "";
+      else if (info?.key_source === "saved")
+        dom.aiKeyStatus.textContent = t("ai.keySaved", {
+          hint: info.key_hint || "••••",
+        });
+      else if (info?.key_source === "env")
+        dom.aiKeyStatus.textContent = t("ai.keyEnv", {
+          hint: info.key_hint || "••••",
+        });
+      else dom.aiKeyStatus.textContent = t("ai.keyNone");
+    }
+    if (dom.aiPrivacyNote) {
+      dom.aiPrivacyNote.textContent = remote
+        ? t("ai.privacyRemote", { provider: providerLabel(provider) })
+        : t("ai.privacyLocal");
+    }
+  }
+
+  async function loadAiSettings() {
+    try {
+      state.aiSettings = await api("/api/ai/settings");
+      syncAiForm(state.aiSettings.provider, { resetModel: true });
+    } catch {
+      /* Health panel stays usable if settings fail to load. */
+    }
+  }
+
+  async function saveAiSettings({ clearKey = false } = {}) {
+    const provider = dom.aiProvider.value;
+    const model = dom.aiModel.value.trim();
+    const body = {
+      provider,
+      model,
+      clear_api_key: clearKey,
+    };
+    if (!clearKey && provider !== "ollama" && dom.aiApiKey.value.trim()) {
+      body.api_key = dom.aiApiKey.value.trim();
+    }
+    state.aiSettings = await api("/api/ai/settings", {
+      method: "PUT",
+      body,
+    });
+    dom.aiApiKey.value = "";
+    syncAiForm(state.aiSettings.provider, { resetModel: true });
+    await loadHealth();
+    toast(clearKey ? t("ai.keyCleared") : t("ai.saved"), "success");
+  }
+
   async function loadHealth() {
     state.healthError = "";
     renderHealth();
@@ -1837,6 +2159,7 @@ import {
       state.health = null;
       state.healthError = error.message;
     }
+    await loadAiSettings();
     renderHealth();
     revealSetupButton();
   }
@@ -1859,6 +2182,21 @@ import {
       withButtonBusy(dom.setupAi, t("health.setup.busy"), installLocalAi).catch(
         (error) => toast(error.message, "error")
       );
+    });
+    dom.aiProvider?.addEventListener("change", () => {
+      dom.aiApiKey.value = "";
+      syncAiForm(dom.aiProvider.value, { resetModel: true });
+    });
+    dom.aiSettingsForm?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      withButtonBusy(dom.saveAiSettings, t("ai.saving"), () =>
+        saveAiSettings({ clearKey: false })
+      ).catch((error) => toast(error.message, "error"));
+    });
+    dom.clearAiKey?.addEventListener("click", () => {
+      withButtonBusy(dom.clearAiKey, t("ai.saving"), () =>
+        saveAiSettings({ clearKey: true })
+      ).catch((error) => toast(error.message, "error"));
     });
     watchSetupVisibility();
   }
@@ -1883,9 +2221,11 @@ import {
     dom.generatorFields.disabled = generating;
     dom.generateProgress.hidden = !generating;
     dom.generateButton.setAttribute("aria-busy", String(generating));
-    dom.modeGenerate.disabled = generating;
+    dom.modeMaterial.disabled = generating;
+    dom.modePrompt.disabled = generating;
     dom.modeManual.disabled = generating;
     dom.addManualQuestion.disabled = generating;
+    dom.addGenerated.disabled = generating;
     dom.manualType.disabled = generating;
     dom.draftList.inert = generating;
     if (generating) dom.draftList.setAttribute("aria-busy", "true");
@@ -1897,12 +2237,22 @@ import {
     if (state.generating || mode === state.createMode) return;
     state.createMode = mode;
     const manual = mode === "manual";
+    const material = mode === "material";
     dom.generationControls.hidden = manual;
-    dom.modeGenerate.setAttribute("aria-pressed", String(!manual));
+    dom.sourceField.hidden = !material;
+    dom.sourceText.disabled = !material;
+    dom.attachButton.disabled = !material;
+    dom.promptField.hidden = material;
+    dom.topicPrompt.disabled = material;
+    dom.addGenerated.hidden = manual;
+    dom.modeMaterial.setAttribute("aria-pressed", String(material));
+    dom.modePrompt.setAttribute("aria-pressed", String(mode === "prompt"));
     dom.modeManual.setAttribute("aria-pressed", String(manual));
+    if (!manual) {
+      dom.generateProgress.hidden = true;
+      dom.generateMessage.hidden = true;
+    }
     if (!manual) return;
-    dom.generateProgress.hidden = true;
-    dom.generateMessage.hidden = true;
     const heading = document.getElementById("draftHeading");
     document
       .querySelector(".draft-section")
@@ -1916,6 +2266,13 @@ import {
   async function handleGenerate(event) {
     event.preventDefault();
     if (state.createMode === "manual") return;
+    await generateDraftQuestions({ append: false });
+  }
+
+  /* Shared runner for "generate draft" (replace) and "generate more"
+     (append with the current prompts excluded). */
+  async function generateDraftQuestions({ append = false } = {}) {
+    if (state.generating) return;
     dom.generateMessage.hidden = true;
     dom.typesError.hidden = true;
     if (!dom.generatorForm.reportValidity()) return;
@@ -1927,7 +2284,7 @@ import {
       return;
     }
 
-    if (state.draft?.questions.length) {
+    if (!append && state.draft?.questions.length) {
       const replace = await askConfirm({
         title: t("generate.replaceTitle"),
         message: t("generate.replaceMessage"),
@@ -1936,42 +2293,79 @@ import {
       if (!replace) return;
     }
 
-    const sourceText = dom.sourceText.value.trim();
+    const promptMode = state.createMode === "prompt";
+    const sourceText = promptMode ? "" : dom.sourceText.value.trim();
+    const topicPrompt = dom.topicPrompt.value.trim();
     const questionCount = Number(dom.questionCount.value);
     const difficulty = dom.difficulty.value;
+    const body = {
+      question_types: questionTypes,
+      question_count: questionCount,
+      difficulty,
+      exclude_prompts:
+        append && state.draft
+          ? state.draft.questions.map((question) => question.prompt)
+          : [],
+    };
+    if (promptMode) {
+      body.mode = "prompt";
+      body.prompt = topicPrompt;
+    } else {
+      body.source_text = sourceText;
+    }
+
     setGenerating(true);
     try {
       const response = await api("/api/generate", {
         method: "POST",
-        body: {
-          source_text: sourceText,
-          question_types: questionTypes,
-          question_count: questionCount,
-          difficulty,
-        },
+        body,
       });
       const questions = Array.isArray(response?.questions)
         ? response.questions.map(normalizeQuestion)
         : [];
       if (!questions.length) throw new ApiError(t("generate.none"));
-      state.draft = {
-        title: dom.testTitle.value.trim(),
-        source_text: sourceText,
-        settings: { difficulty, question_count: questionCount },
-        questions,
-        warnings: listOfStrings(response?.warnings),
-        engine: String(response?.engine || "local"),
-      };
-      renderDraft();
-      toast(
-        t(
-          questions.length === 1
-            ? "generate.createdOne"
-            : "generate.createdMany",
-          { n: questions.length }
-        ),
-        "success"
-      );
+      const warnings = listOfStrings(response?.warnings);
+      if (append && state.draft) {
+        const known = new Set(state.draft.warnings);
+        state.draft.warnings = [
+          ...state.draft.warnings,
+          ...warnings.filter((warning) => !known.has(warning)),
+        ];
+        state.draft.questions.push(...questions);
+        state.draft.settings.question_count = state.draft.questions.length;
+        state.draft.engine = String(response?.engine || state.draft.engine);
+        renderDraft();
+        toast(
+          t(
+            questions.length === 1 ? "generate.addedOne" : "generate.addedMany",
+            { n: questions.length }
+          ),
+          "success"
+        );
+      } else {
+        state.draft = {
+          title: dom.testTitle.value.trim(),
+          source_text: sourceText,
+          settings: {
+            difficulty,
+            question_count: questionCount,
+            ...(promptMode ? { mode: "prompt", prompt: topicPrompt } : {}),
+          },
+          questions,
+          warnings,
+          engine: String(response?.engine || "local"),
+        };
+        renderDraft();
+        toast(
+          t(
+            questions.length === 1
+              ? "generate.createdOne"
+              : "generate.createdMany",
+            { n: questions.length }
+          ),
+          "success"
+        );
+      }
       document
         .querySelector(".draft-section")
         .scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1985,6 +2379,7 @@ import {
   }
 
   function loadExample() {
+    if (state.createMode !== "material") setCreateMode("material");
     const sample = state.lang === "en" ? "en" : "pt";
     dom.testTitle.value = t("example.title");
     dom.sourceText.value = EXAMPLE[sample];
@@ -2339,6 +2734,8 @@ import {
     const count = state.draft?.questions.length || 0;
     dom.draftCount.textContent = String(count);
     dom.saveDraft.disabled = state.generating || state.saving || count === 0;
+    if (dom.addGenerated)
+      dom.addGenerated.disabled = state.generating || state.saving;
   }
 
   function renderDraft() {
@@ -2437,12 +2834,19 @@ import {
     state.draft.source_text = dom.sourceText.value.trim();
     state.draft.settings.difficulty = dom.difficulty.value;
     state.draft.settings.question_count = state.draft.questions.length;
+    if (state.createMode === "prompt") {
+      state.draft.settings.mode = "prompt";
+      state.draft.settings.prompt = dom.topicPrompt.value.trim();
+    }
     const payload = {
       title: state.draft.title,
       source_text: state.draft.source_text,
       settings: {
         difficulty: state.draft.settings.difficulty,
         question_count: state.draft.questions.length,
+        ...(state.draft.settings.mode === "prompt"
+          ? { mode: "prompt", prompt: state.draft.settings.prompt }
+          : {}),
       },
       questions: state.draft.questions.map(questionForPayload),
     };
@@ -2493,10 +2897,14 @@ import {
   }
 
   function initCreation() {
-    dom.modeGenerate.addEventListener("click", () => setCreateMode("generate"));
+    dom.modeMaterial.addEventListener("click", () => setCreateMode("material"));
+    dom.modePrompt.addEventListener("click", () => setCreateMode("prompt"));
     dom.modeManual.addEventListener("click", () => setCreateMode("manual"));
     dom.generatorForm.addEventListener("submit", handleGenerate);
     dom.exampleButton.addEventListener("click", loadExample);
+    dom.addGenerated.addEventListener("click", () =>
+      generateDraftQuestions({ append: true })
+    );
     dom.attachButton.addEventListener("click", () => dom.attachInput.click());
     dom.attachInput.addEventListener("change", () => {
       const file = dom.attachInput.files && dom.attachInput.files[0];
@@ -3911,7 +4319,64 @@ import {
     dom.resultContent.append(wrapper);
   }
 
-  /* ---------- Long-number memory ---------- */
+  /* ---------- Raw memory trainers (inline, same page) ---------- */
+
+  function reduceMotion() {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function motionOn() {
+    return Boolean(globalThis.Motion?.animate) && !reduceMotion();
+  }
+
+  function animateGame(element, keyframes, options) {
+    if (!globalThis.Motion?.animate) return null;
+    return Motion.animate(
+      element,
+      keyframes,
+      reduceMotion() ? { duration: 0 } : options
+    );
+  }
+
+  /* The stage on the right holds one game at a time. Switching games
+     cancels whichever round was running. */
+  function showTrainerStage(key) {
+    const panel = key === "numbers" ? dom.numbersGame : dom.colorsGame;
+    if (!panel) return;
+    if (key === "numbers") resetColorGame();
+    else resetDigitGame();
+    dom.numbersGame.hidden = key !== "numbers";
+    dom.colorsGame.hidden = key !== "colors";
+    dom.stagePlaceholder.hidden = true;
+    dom.playNumbers.setAttribute("aria-pressed", String(key === "numbers"));
+    dom.playColors.setAttribute("aria-pressed", String(key === "colors"));
+    if (key === "numbers") {
+      syncDigitRecommendation();
+      dom.digitLength.focus();
+    } else {
+      syncColorRecommendation();
+      dom.colorStart.focus();
+    }
+  }
+
+  function closeTrainerStage() {
+    resetDigitGame();
+    resetColorGame();
+    dom.numbersGame.hidden = true;
+    dom.colorsGame.hidden = true;
+    dom.stagePlaceholder.hidden = false;
+    dom.playNumbers.setAttribute("aria-pressed", "false");
+    dom.playColors.setAttribute("aria-pressed", "false");
+  }
+
+  /* --- Long-number memory: memorize for ten seconds, then answer --- */
+
+  const digitTimer = {
+    startedAt: 0,
+    intervalId: null,
+    motion: null,
+    useBar: false,
+  };
 
   function syncDigitRecommendation() {
     if (!dom.digitRecommend) return;
@@ -3924,6 +4389,72 @@ import {
     dom.digitLength.value = String(recommendedLength(stored(DIGIT_LOSS_KEY)));
   }
 
+  function renderCountdown(elapsedMs, ownBar = false) {
+    const seconds = countdownSeconds(elapsedMs);
+    dom.countdownSeconds.textContent = String(seconds);
+    dom.countdownSeconds.classList.toggle("low", seconds > 0 && seconds <= 3);
+    if (ownBar)
+      dom.countdownFill.style.transform = `scaleX(${countdownProgress(
+        elapsedMs
+      )})`;
+  }
+
+  function stopCountdown() {
+    digitTimer.motion?.stop?.();
+    digitTimer.motion = null;
+    if (digitTimer.intervalId !== null) {
+      window.clearInterval(digitTimer.intervalId);
+      digitTimer.intervalId = null;
+    }
+  }
+
+  function paintDigitSequence(sequence) {
+    clear(dom.digitSequence);
+    dom.digitSequence.setAttribute("aria-label", sequence.split("").join(" "));
+    const cells = sequence.split("").map((digit) => {
+      const cell = el("span", {
+        class: "digit-cell",
+        text: digit,
+        "aria-hidden": "true",
+      });
+      dom.digitSequence.append(cell);
+      return cell;
+    });
+    if (!motionOn()) return;
+    cells.forEach((cell, index) =>
+      animateGame(
+        cell,
+        { opacity: [0, 1], y: [14, 0] },
+        { duration: 0.32, delay: index * 0.05, ease: "easeOut" }
+      )
+    );
+  }
+
+  function startCountdown() {
+    stopCountdown();
+    digitTimer.startedAt = Date.now();
+    digitTimer.useBar = !motionOn();
+    renderCountdown(0, digitTimer.useBar);
+    if (!digitTimer.useBar) {
+      dom.countdownFill.style.transform = "scaleX(1)";
+      digitTimer.motion = animateGame(
+        dom.countdownFill,
+        { scaleX: [1, 0] },
+        { duration: MEMORIZE_SECONDS, ease: "linear" }
+      );
+    }
+    digitTimer.intervalId = window.setInterval(() => {
+      const elapsed = Date.now() - digitTimer.startedAt;
+      if (elapsed >= MEMORIZE_SECONDS * 1_000) {
+        stopCountdown();
+        renderCountdown(MEMORIZE_SECONDS * 1_000, digitTimer.useBar);
+        hideSequence(true);
+        return;
+      }
+      renderCountdown(elapsed, digitTimer.useBar);
+    }, 250);
+  }
+
   function startDigitRound(length) {
     const size = clampLength(length);
     dom.digitLength.value = String(size);
@@ -3932,21 +4463,28 @@ import {
       sequence: generateSequence(size, Math.random),
       outcome: "",
     };
-    dom.digitSequence.textContent = state.digit.sequence.split("").join(" ");
     dom.digitShow.hidden = false;
+    paintDigitSequence(state.digit.sequence);
     dom.digitAnswerForm.hidden = true;
+    dom.digitAutoNote.hidden = true;
     dom.digitAnswer.value = "";
     dom.digitResult.hidden = true;
     clear(dom.digitResult);
+    startCountdown();
     dom.digitHide.focus();
   }
 
-  function hideDigitSequence() {
-    if (!state.digit?.sequence || state.digit.outcome) return;
+  function hideSequence(auto = false) {
+    const round = state.digit;
+    if (!round?.sequence || round.outcome) return;
+    stopCountdown();
     dom.digitShow.hidden = true;
-    dom.digitSequence.textContent = "";
+    clear(dom.digitSequence);
+    dom.digitSequence.removeAttribute("aria-label");
     dom.digitAnswerForm.hidden = false;
     dom.digitAnswer.value = "";
+    dom.digitAutoNote.hidden = !auto;
+    dom.digitAutoNote.textContent = auto ? t("digit.autoHidden") : "";
     dom.digitAnswer.focus();
   }
 
@@ -3992,8 +4530,254 @@ import {
     renderDigitResult();
   }
 
-  function initDigits() {
+  function resetDigitGame() {
+    stopCountdown();
+    state.digit = null;
+    dom.digitShow.hidden = true;
+    dom.digitAnswerForm.hidden = true;
+    dom.digitResult.hidden = true;
+    clear(dom.digitResult);
+    clear(dom.digitSequence);
+    dom.digitSequence.removeAttribute("aria-label");
+  }
+
+  /* --- Color sequence: six tiles flash for 400ms, then you repeat --- */
+
+  const colorPlay = { token: 0, lights: [] };
+
+  function stopColorPlayback() {
+    colorPlay.token += 1;
+    colorPlay.lights.forEach((handle) => window.clearTimeout(handle));
+    colorPlay.lights = [];
+    dom.colorBoard
+      .querySelectorAll(".color-tile.lit")
+      .forEach((tile) => tile.classList.remove("lit"));
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => window.setTimeout(resolve, ms));
+  }
+
+  function syncColorRecommendation() {
+    if (!dom.colorRecommend) return;
+    dom.colorRecommend.textContent = t("digit.recommend", {
+      n: recommendedSequenceLength(stored(COLOR_LOSS_KEY)),
+    });
+  }
+
+  function useColorRecommendedLength() {
+    dom.colorLength.value = String(
+      recommendedSequenceLength(stored(COLOR_LOSS_KEY))
+    );
+  }
+
+  function setColorTilesDisabled(disabled) {
+    dom.colorBoard.querySelectorAll(".color-tile").forEach((tile) => {
+      tile.disabled = disabled;
+    });
+  }
+
+  function lightColorTile(index, holdMs) {
+    const tile = dom.colorBoard.querySelector(`[data-tile="${index}"]`);
+    if (!tile) return;
+    tile.classList.add("lit");
+    animateGame(
+      tile,
+      { scale: [1, 1.08, 1] },
+      { duration: 0.4, ease: "easeInOut" }
+    );
+    colorPlay.lights.push(
+      window.setTimeout(() => tile.classList.remove("lit"), holdMs)
+    );
+  }
+
+  function renderColorPhase() {
+    if (!dom.colorPhase) return;
+    const game = state.colorGame;
+    const key = !game
+      ? "color.idle"
+      : {
+          idle: "color.idle",
+          watching: "color.watching",
+          grew: "color.grew",
+          input: "color.yourTurn",
+          pass: "color.right",
+          fail: "color.failPhase",
+        }[game.phase] || "color.idle";
+    dom.colorPhase.textContent = t(key, {
+      n: game?.input.length || 0,
+      total: game?.sequence.length || 0,
+    });
+  }
+
+  function renderColorResult() {
+    if (!dom.colorResult) return;
+    const game = state.colorGame;
+    clear(dom.colorResult);
+    if (!game || !game.outcome) {
+      dom.colorResult.hidden = true;
+      return;
+    }
+    dom.colorResult.hidden = false;
+    dom.colorResult.append(
+      el("p", {
+        text:
+          game.outcome === "pass"
+            ? t("color.right")
+            : t("color.wrong", { sequence: sequenceLabel(game.sequence) }),
+      })
+    );
+    if (game.outcome === "pass") {
+      const next = Math.min(COLOR_MAX, game.length + 1);
+      if (next > game.length) {
+        const button = el("button", {
+          class: "button primary",
+          type: "button",
+          text: t("color.next", { n: next }),
+        });
+        button.addEventListener("click", continueColorRound);
+        dom.colorResult.append(button);
+      }
+    } else {
+      const button = el("button", {
+        class: "button secondary",
+        type: "button",
+        text: t("color.retry"),
+      });
+      button.addEventListener("click", () =>
+        startColorRound(recommendedSequenceLength(stored(COLOR_LOSS_KEY)))
+      );
+      dom.colorResult.append(button);
+    }
+  }
+
+  /* Plays the current sequence from the beginning. Fresh rounds and grown
+     rounds share this loop; token and game identity cancel superseded runs. */
+  function playColorSequence(token, game) {
+    game.playing = true;
+    setColorTilesDisabled(true);
+    dom.colorStart.disabled = true;
+    (async () => {
+      await sleep(500);
+      for (const tile of game.sequence) {
+        if (
+          token !== colorPlay.token ||
+          state.colorGame !== game ||
+          !game.playing
+        )
+          return;
+        lightColorTile(tile, COLOR_FLASH_MS);
+        await sleep(COLOR_FLASH_MS);
+        if (
+          token !== colorPlay.token ||
+          state.colorGame !== game ||
+          !game.playing
+        )
+          return;
+        await sleep(COLOR_GAP_MS);
+      }
+      if (
+        token !== colorPlay.token ||
+        state.colorGame !== game ||
+        !game.playing
+      )
+        return;
+      game.playing = false;
+      game.phase = "input";
+      game.input = [];
+      renderColorPhase();
+      setColorTilesDisabled(false);
+      dom.colorStart.disabled = false;
+    })();
+  }
+
+  function startColorRound(length) {
+    stopColorPlayback();
+    const size = clampSequenceLength(length);
+    dom.colorLength.value = String(size);
+    const game = {
+      length: size,
+      sequence: generateColorSequence(size, Math.random),
+      phase: "watching",
+      playing: true,
+      input: [],
+      outcome: "",
+    };
+    state.colorGame = game;
+    dom.colorResult.hidden = true;
+    clear(dom.colorResult);
+    renderColorPhase();
+    playColorSequence(colorPlay.token, game);
+  }
+
+  /* A passed round keeps the order: append one tile and replay it all. */
+  function continueColorRound() {
+    const previous = state.colorGame;
+    if (!previous?.sequence || previous.length >= COLOR_MAX) return;
+    stopColorPlayback();
+    const sequence = extendColorSequence(previous.sequence, Math.random);
+    const game = {
+      length: sequence.length,
+      sequence,
+      phase: "grew",
+      playing: true,
+      input: [],
+      outcome: "",
+    };
+    state.colorGame = game;
+    dom.colorLength.value = String(game.length);
+    dom.colorResult.hidden = true;
+    clear(dom.colorResult);
+    renderColorPhase();
+    playColorSequence(colorPlay.token, game);
+  }
+
+  function handleColorTile(index) {
+    const game = state.colorGame;
+    if (!game || game.phase !== "input") return;
+    lightColorTile(index, 220);
+    game.input.push(index);
+    if (
+      !sequencesMatch(game.sequence.slice(0, game.input.length), game.input)
+    ) {
+      game.phase = "fail";
+      game.outcome = "fail";
+      store(COLOR_LOSS_KEY, String(game.length));
+      syncColorRecommendation();
+      renderColorPhase();
+      renderColorResult();
+      setColorTilesDisabled(true);
+      return;
+    }
+    renderColorPhase();
+    if (game.input.length === game.sequence.length) {
+      game.phase = "pass";
+      game.outcome = "pass";
+      renderColorPhase();
+      renderColorResult();
+      setColorTilesDisabled(true);
+    }
+  }
+
+  function resetColorGame() {
+    stopColorPlayback();
+    state.colorGame = null;
+    setColorTilesDisabled(false);
+    dom.colorStart.disabled = false;
+    dom.colorResult.hidden = true;
+    clear(dom.colorResult);
+    renderColorPhase();
+  }
+
+  function initGames() {
     useRecommendedLength();
+    useColorRecommendedLength();
+    renderColorPhase();
+    dom.playNumbers.addEventListener("click", () => {
+      if (!dom.numbersGame.hidden) closeTrainerStage();
+      else showTrainerStage("numbers");
+    });
+    dom.closeNumbers.addEventListener("click", closeTrainerStage);
     dom.digitRecommend.addEventListener("click", () => {
       useRecommendedLength();
       dom.digitLength.focus();
@@ -4001,10 +4785,26 @@ import {
     dom.digitStart.addEventListener("click", () =>
       startDigitRound(dom.digitLength.value)
     );
-    dom.digitHide.addEventListener("click", hideDigitSequence);
+    dom.digitHide.addEventListener("click", () => hideSequence(false));
     dom.digitAnswerForm.addEventListener("submit", (event) => {
       event.preventDefault();
       gradeDigitRound();
+    });
+    dom.playColors.addEventListener("click", () => {
+      if (!dom.colorsGame.hidden) closeTrainerStage();
+      else showTrainerStage("colors");
+    });
+    dom.closeColors.addEventListener("click", closeTrainerStage);
+    dom.colorRecommend.addEventListener("click", () => {
+      useColorRecommendedLength();
+      dom.colorLength.focus();
+    });
+    dom.colorStart.addEventListener("click", () =>
+      startColorRound(dom.colorLength.value)
+    );
+    dom.colorBoard.addEventListener("click", (event) => {
+      const tile = event.target.closest(".color-tile");
+      if (tile) handleColorTile(Number(tile.dataset.tile));
     });
   }
 
@@ -4019,19 +4819,49 @@ import {
       "healthDetails",
       "setupAi",
       "refreshHealth",
+      "aiSettingsForm",
+      "aiProvider",
+      "aiModel",
+      "aiKeyField",
+      "aiApiKey",
+      "aiKeyStatus",
+      "aiPrivacyNote",
+      "saveAiSettings",
+      "clearAiKey",
       "openStudy",
-      "modeGenerate",
-      "modeManual",
-      "generationControls",
+      "trainerStage",
+      "stagePlaceholder",
+      "playNumbers",
+      "closeNumbers",
+      "numbersGame",
       "digitLength",
       "digitRecommend",
       "digitStart",
       "digitShow",
       "digitSequence",
+      "countdownSeconds",
+      "countdownFill",
       "digitHide",
       "digitAnswerForm",
       "digitAnswer",
+      "digitAutoNote",
       "digitResult",
+      "playColors",
+      "closeColors",
+      "colorsGame",
+      "colorPhase",
+      "colorLength",
+      "colorRecommend",
+      "colorStart",
+      "colorBoard",
+      "colorResult",
+      "modeMaterial",
+      "modePrompt",
+      "modeManual",
+      "generationControls",
+      "sourceField",
+      "promptField",
+      "topicPrompt",
       "generatorForm",
       "generatorFields",
       "testTitle",
@@ -4050,6 +4880,7 @@ import {
       "typesError",
       "manualType",
       "addManualQuestion",
+      "addGenerated",
       "saveDraft",
       "draftCount",
       "draftStatus",
@@ -4100,7 +4931,7 @@ import {
     initConfirmDialog();
     initHealth();
     initCreation();
-    initDigits();
+    initGames();
     initPreferences();
     dom.refreshTests.addEventListener("click", () => loadTests());
     dom.refreshAttempts.addEventListener("click", () => loadAttempts());

@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#000000" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#f7f9fb" />
     <meta
       name="description"
       content="Memory Boy cria testes com IA local, corrige respostas e guarda as tentativas neste computador."
@@ -18,6 +18,7 @@
     <title>Memory Boy, seu estudo em prática</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
+    <script src="vendor/motion.js?v=2"></script>
     <script src="app.js" type="module"></script>
   </head>
   <body>
@@ -93,6 +94,7 @@
             <span class="icon icon-chart-line-up" aria-hidden="true"></span>
             <span data-i18n="tab.results">Resultados</span>
           </button>
+          <span class="tab-indicator" aria-hidden="true"></span>
         </nav>
         <div class="header-actions">
           <button
@@ -136,28 +138,90 @@
         class="health-panel"
         id="healthPanel"
         data-i18n-aria="health.panel"
-        aria-label="Status da IA local"
+        aria-label="Status da IA"
         hidden
       >
-        <div id="healthDetails"></div>
-        <div class="health-actions">
-          <button
-            class="button small primary"
-            id="setupAi"
-            type="button"
-            data-i18n="health.setup"
-          >
-            Instalar a IA local
-          </button>
-          <button
-            class="button small secondary"
-            id="refreshHealth"
-            type="button"
-            data-i18n="health.refresh"
-          >
-            Verificar novamente
-          </button>
+        <div class="health-top">
+          <div id="healthDetails"></div>
+          <div class="health-actions">
+            <button
+              class="button small primary"
+              id="setupAi"
+              type="button"
+              data-i18n="health.setup"
+            >
+              Instalar a IA local
+            </button>
+            <button
+              class="button small secondary"
+              id="refreshHealth"
+              type="button"
+              data-i18n="health.refresh"
+            >
+              Verificar novamente
+            </button>
+          </div>
         </div>
+
+        <form class="ai-settings-form" id="aiSettingsForm">
+          <h3 data-i18n="ai.title">Provedor e modelo de IA</h3>
+          <div class="ai-settings-grid">
+            <div class="field">
+              <label for="aiProvider" data-i18n="ai.provider">Provedor</label>
+              <select id="aiProvider" name="provider">
+                <option value="ollama">Ollama (local)</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="gemini">Google Gemini</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="aiModel" data-i18n="ai.model">Modelo</label>
+              <input
+                id="aiModel"
+                name="model"
+                type="text"
+                maxlength="120"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+            <div class="field" id="aiKeyField" hidden>
+              <label for="aiApiKey" data-i18n="ai.apiKey">Chave de API</label>
+              <input
+                id="aiApiKey"
+                name="api_key"
+                type="password"
+                maxlength="400"
+                autocomplete="off"
+                spellcheck="false"
+                data-i18n-placeholder="ai.apiKeyPh"
+                placeholder="Cole a chave para salvar ou atualizar"
+              />
+              <p class="hint" id="aiKeyStatus"></p>
+            </div>
+          </div>
+          <p class="hint" id="aiPrivacyNote"></p>
+          <div class="form-actions">
+            <button
+              class="button small primary"
+              id="saveAiSettings"
+              type="submit"
+              data-i18n="ai.save"
+            >
+              Salvar provedor
+            </button>
+            <button
+              class="button small ghost"
+              id="clearAiKey"
+              type="button"
+              data-i18n="ai.clearKey"
+              hidden
+            >
+              Remover chave salva
+            </button>
+          </div>
+        </form>
       </section>
     </header>
 
@@ -173,8 +237,8 @@
             <p class="eyebrow" data-i18n="train.eyebrow">Memória bruta</p>
             <h1 data-i18n="train.title">Raw Memory Trainers</h1>
             <p class="lede" data-i18n="train.lede">
-              Veja os dígitos, esconda a sequência e escreva o que lembra. Sem
-              conta e sem IA.
+              Dois jogos de memória bruta, aqui mesmo na página. Sem conta e sem
+              IA.
             </p>
           </div>
           <button
@@ -187,93 +251,308 @@
           </button>
         </div>
 
-        <section
-          class="card trainer-card"
-          data-reveal
-          aria-labelledby="digitTitle"
-        >
-          <div class="card-heading">
-            <h2 id="digitTitle" data-i18n="digit.title">Números longos</h2>
-            <p data-i18n="digit.sub">
-              Escolha o tamanho, memorize os dígitos e escreva a sequência.
-            </p>
-          </div>
-          <div class="digit-setup">
-            <div class="field digit-length">
-              <label for="digitLength" data-i18n="digit.length"
-                >Dígitos iniciais</label
-              >
-              <input
-                id="digitLength"
-                type="number"
-                min="3"
-                max="12"
-                step="1"
-                value="4"
-                inputmode="numeric"
-              />
-            </div>
-            <div class="form-actions">
-              <button
-                class="button secondary"
-                id="digitRecommend"
-                type="button"
-                data-i18n="digit.recommend"
-              >
-                Recomendado: 4
-              </button>
-              <button
-                class="button primary"
-                id="digitStart"
-                type="button"
-                data-i18n="digit.start"
-              >
-                Mostrar sequência
-              </button>
-            </div>
-          </div>
-          <div id="digitShow" hidden>
-            <p class="digit-sequence" id="digitSequence"></p>
-            <button
-              class="button primary"
-              id="digitHide"
-              type="button"
-              data-i18n="digit.hide"
+        <div class="trainers-layout">
+          <div class="trainers-list">
+            <section
+              class="card trainer-card"
+              data-reveal
+              aria-labelledby="digitTitle"
             >
-              Esconder e responder
-            </button>
-          </div>
-          <form id="digitAnswerForm" hidden>
-            <div class="field">
-              <label for="digitAnswer" data-i18n="digit.answer"
-                >Sua sequência</label
-              >
-              <input
-                id="digitAnswer"
-                type="text"
-                inputmode="numeric"
-                autocomplete="off"
-                spellcheck="false"
-                data-i18n-placeholder="digit.answerPh"
-                placeholder="Digite os dígitos"
-              />
-            </div>
-            <button
-              class="button primary"
-              type="submit"
-              data-i18n="digit.check"
+              <div class="card-heading">
+                <h2 id="digitTitle" data-i18n="digit.title">Números longos</h2>
+                <p data-i18n="digit.sub">
+                  Escolha o tamanho, memorize por 10 segundos e escreva a
+                  sequência.
+                </p>
+              </div>
+              <div class="trainer-launch">
+                <p class="trainer-hint" data-i18n="digit.windowHint">
+                  Você tem 10 segundos para memorizar antes de responder.
+                </p>
+                <div class="form-actions">
+                  <button
+                    class="button primary"
+                    id="playNumbers"
+                    type="button"
+                    aria-pressed="false"
+                    aria-controls="numbersGame"
+                  >
+                    <span class="icon icon-sparkle" aria-hidden="true"></span>
+                    <span data-i18n="trainer.play">Jogar</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section
+              class="card trainer-card"
+              data-reveal
+              aria-labelledby="colorTitle"
             >
-              Conferir
-            </button>
-          </form>
-          <div
-            class="digit-result"
-            id="digitResult"
-            role="status"
-            aria-live="polite"
-            hidden
-          ></div>
-        </section>
+              <div class="card-heading">
+                <h2 id="colorTitle" data-i18n="color.title">
+                  Sequência de cores
+                </h2>
+                <p data-i18n="color.sub">
+                  Veja as cores piscarem em ordem e repita a sequência.
+                </p>
+              </div>
+              <div class="trainer-launch">
+                <p class="trainer-hint" data-i18n="color.hint">
+                  Cada cor aparece por cerca de 400 milissegundos. Repita na
+                  mesma ordem para avançar.
+                </p>
+                <div class="form-actions">
+                  <button
+                    class="button primary"
+                    id="playColors"
+                    type="button"
+                    aria-pressed="false"
+                    aria-controls="colorsGame"
+                  >
+                    <span class="icon icon-sparkle" aria-hidden="true"></span>
+                    <span data-i18n="trainer.play">Jogar</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <aside
+            class="trainer-stage"
+            id="trainerStage"
+            data-i18n-aria="stage.label"
+            aria-label="Área de jogo"
+          >
+            <div class="stage-placeholder" id="stagePlaceholder">
+              <span class="icon icon-sparkle" aria-hidden="true"></span>
+              <p data-i18n="stage.placeholder">Escolha um jogo à esquerda.</p>
+              <span class="trainer-hint" data-i18n="stage.placeholderBody"
+                >O jogo aparece aqui, nesta área separada.</span
+              >
+            </div>
+
+            <div class="trainer-play" id="numbersGame" hidden>
+              <div class="trainer-play-heading">
+                <h3 data-i18n="digit.title">Números longos</h3>
+                <button
+                  class="button small ghost"
+                  id="closeNumbers"
+                  type="button"
+                  data-i18n="trainer.close"
+                >
+                  Recolher
+                </button>
+              </div>
+              <p class="trainer-hint" data-i18n="digit.limitHint">
+                10 segundos para memorizar
+              </p>
+              <div class="digit-setup">
+                <div class="field digit-length">
+                  <label for="digitLength" data-i18n="digit.length"
+                    >Dígitos iniciais</label
+                  >
+                  <input
+                    id="digitLength"
+                    type="number"
+                    min="3"
+                    max="12"
+                    step="1"
+                    value="4"
+                    inputmode="numeric"
+                  />
+                </div>
+                <div class="form-actions">
+                  <button
+                    class="button secondary"
+                    id="digitRecommend"
+                    type="button"
+                    data-i18n="digit.recommend"
+                  >
+                    Recomendado: 4
+                  </button>
+                  <button
+                    class="button primary"
+                    id="digitStart"
+                    type="button"
+                    data-i18n="digit.start"
+                  >
+                    Mostrar sequência
+                  </button>
+                </div>
+              </div>
+              <div id="digitShow" hidden>
+                <p class="digit-sequence" id="digitSequence"></p>
+                <div class="countdown" role="timer">
+                  <p class="countdown-label">
+                    <span class="countdown-seconds" id="countdownSeconds"
+                      >10</span
+                    >
+                    <span data-i18n="digit.countdownUnit"
+                      >segundos para memorizar</span
+                    >
+                  </p>
+                  <div class="countdown-bar" aria-hidden="true">
+                    <div class="countdown-fill" id="countdownFill"></div>
+                  </div>
+                </div>
+                <button class="button primary" id="digitHide" type="button">
+                  <span class="icon icon-x" aria-hidden="true"></span>
+                  <span data-i18n="digit.hide">Esconder e responder</span>
+                </button>
+              </div>
+              <form id="digitAnswerForm" hidden>
+                <p class="trainer-hint" id="digitAutoNote" hidden></p>
+                <div class="field">
+                  <label for="digitAnswer" data-i18n="digit.answer"
+                    >Sua sequência</label
+                  >
+                  <input
+                    id="digitAnswer"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    spellcheck="false"
+                    data-i18n-placeholder="digit.answerPh"
+                    placeholder="Digite os dígitos"
+                  />
+                </div>
+                <button
+                  class="button primary"
+                  type="submit"
+                  data-i18n="digit.check"
+                >
+                  Conferir
+                </button>
+              </form>
+              <div
+                class="digit-result"
+                id="digitResult"
+                role="status"
+                aria-live="polite"
+                hidden
+              ></div>
+            </div>
+
+            <div class="trainer-play" id="colorsGame" hidden>
+              <div class="trainer-play-heading">
+                <h3 data-i18n="color.title">Sequência de cores</h3>
+                <button
+                  class="button small ghost"
+                  id="closeColors"
+                  type="button"
+                  data-i18n="trainer.close"
+                >
+                  Recolher
+                </button>
+              </div>
+              <p class="trainer-hint" id="colorPhase">Pronto para começar</p>
+              <div class="digit-setup">
+                <div class="field digit-length">
+                  <label for="colorLength" data-i18n="color.length"
+                    >Sequência inicial</label
+                  >
+                  <input
+                    id="colorLength"
+                    type="number"
+                    min="2"
+                    max="12"
+                    step="1"
+                    value="3"
+                    inputmode="numeric"
+                  />
+                </div>
+                <div class="form-actions">
+                  <button
+                    class="button secondary"
+                    id="colorRecommend"
+                    type="button"
+                    data-i18n="digit.recommend"
+                  >
+                    Recomendado: 3
+                  </button>
+                  <button
+                    class="button primary"
+                    id="colorStart"
+                    type="button"
+                    data-i18n="color.start"
+                  >
+                    Ver sequência
+                  </button>
+                </div>
+              </div>
+              <div
+                class="color-board"
+                id="colorBoard"
+                role="group"
+                data-i18n-aria="color.board"
+                aria-label="Botões de cor"
+              >
+                <button
+                  class="color-tile"
+                  type="button"
+                  data-tile="0"
+                  aria-label="Posição 1"
+                ></button>
+                <button
+                  class="color-tile"
+                  type="button"
+                  data-tile="1"
+                  aria-label="Posição 2"
+                ></button>
+                <button
+                  class="color-tile"
+                  type="button"
+                  data-tile="2"
+                  aria-label="Posição 3"
+                ></button>
+                <button
+                  class="color-tile"
+                  type="button"
+                  data-tile="3"
+                  aria-label="Posição 4"
+                ></button>
+                <button
+                  class="color-tile"
+                  type="button"
+                  data-tile="4"
+                  aria-label="Posição 5"
+                ></button>
+                <button
+                  class="color-tile"
+                  type="button"
+                  data-tile="5"
+                  aria-label="Posição 6"
+                ></button>
+                <button
+                  class="color-tile"
+                  type="button"
+                  data-tile="6"
+                  aria-label="Posição 7"
+                ></button>
+                <button
+                  class="color-tile"
+                  type="button"
+                  data-tile="7"
+                  aria-label="Posição 8"
+                ></button>
+                <button
+                  class="color-tile"
+                  type="button"
+                  data-tile="8"
+                  aria-label="Posição 9"
+                ></button>
+              </div>
+              <div
+                class="color-result"
+                id="colorResult"
+                role="status"
+                aria-live="polite"
+                hidden
+              ></div>
+            </div>
+          </aside>
+        </div>
       </section>
 
       <section
@@ -310,12 +589,21 @@
         >
           <button
             class="button secondary"
-            id="modeGenerate"
+            id="modeMaterial"
             type="button"
             aria-pressed="true"
-            data-i18n="mode.generate"
+            data-i18n="mode.material"
           >
-            Gerar com IA
+            Com meu material
+          </button>
+          <button
+            class="button secondary"
+            id="modePrompt"
+            type="button"
+            aria-pressed="false"
+            data-i18n="mode.prompt"
+          >
+            Com um tema (IA)
           </button>
           <button
             class="button secondary"
@@ -356,7 +644,7 @@
               </div>
 
               <div id="generationControls">
-                <div class="field">
+                <div class="field" id="sourceField">
                   <div class="label-row">
                     <label for="sourceText" data-i18n="source.label"
                       >Material de estudo</label
@@ -391,6 +679,26 @@
                   />
                   <p class="hint" data-i18n="source.hint">
                     O material é enviado apenas ao servidor local do Memory Boy.
+                  </p>
+                </div>
+
+                <div class="field" id="promptField" hidden>
+                  <label for="topicPrompt" data-i18n="prompt.label"
+                    >Tema ou instrução</label
+                  >
+                  <input
+                    id="topicPrompt"
+                    name="prompt"
+                    type="text"
+                    maxlength="500"
+                    minlength="3"
+                    data-i18n-placeholder="prompt.placeholder"
+                    placeholder="Ex.: Causas da Revolução Francesa"
+                    required
+                  />
+                  <p class="hint" data-i18n="prompt.hint">
+                    A IA cria as questões com o próprio conhecimento, no idioma
+                    do seu pedido. Revise tudo antes de salvar.
                   </p>
                 </div>
 
@@ -679,6 +987,14 @@
                   <span data-i18n="manual.add">Adicionar questão</span>
                 </button>
               </div>
+              <button
+                class="button secondary"
+                id="addGenerated"
+                type="button"
+                data-i18n="draft.addMore"
+              >
+                Gerar mais questões
+              </button>
               <button
                 class="button primary"
                 id="saveDraft"

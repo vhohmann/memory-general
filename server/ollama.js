@@ -149,11 +149,20 @@ export class OllamaService {
     );
   }
 
-  async chatJson({ system, user, temperature = 0.1, maxTokens = 6_000 }) {
+  async chatJson({
+    system,
+    user,
+    temperature = 0.1,
+    maxTokens = 6_000,
+    model = this.settings.llmModel,
+  }) {
+    const options = { temperature, num_predict: maxTokens };
+    if (this.settings.ollamaNumCtx)
+      options.num_ctx = this.settings.ollamaNumCtx;
     const payload = await this.request("/api/chat", {
       method: "POST",
       body: {
-        model: this.settings.llmModel,
+        model,
         stream: false,
         format: "json",
         think: false,
@@ -161,7 +170,7 @@ export class OllamaService {
           { role: "system", content: system },
           { role: "user", content: user },
         ],
-        options: { temperature, num_predict: maxTokens },
+        options,
       },
     });
     const content = payload?.message?.content;

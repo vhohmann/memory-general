@@ -11,12 +11,15 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node --test test/*.test.js",
-    "check": "node --check server/index.js && node --check server/app.js && node --check static/app.js && node --check static/digit-span.js",
+    "check": "node --check server/index.js && node --check server/app.js && node --check server/providers.js && node --check static/app.js && node --check static/digit-span.js && node --check static/color-sequence.js",
     "prepare": "husky"
   },
   "devDependencies": {
     "husky": "^9.1.7",
     "lint-staged": "^17.6.3",
     "prettier": "^3.10.1"
+  },
+  "dependencies": {
+    "motion": "^14.14.0"
   }
 }

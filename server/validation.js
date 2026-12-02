@@ -1,4 +1,5 @@
 import { compactNormalize } from "./text.js";
+import { AI_PROVIDERS } from "./providers.js";
 
 export const QUESTION_TYPES = [
   "short_answer",
@@ -183,6 +184,8 @@ export function validateQuestion(raw) {
   return question;
 }
 
+const GENERATION_MODES = ["source", "prompt"];
+
 export function validateGenerateRequest(raw) {
   object(raw);
   if (
@@ -198,11 +201,20 @@ export function validateGenerateRequest(raw) {
   const difficulty = raw.difficulty ?? "medio";
   if (!DIFFICULTIES.includes(difficulty))
     throw new ValidationError("Dificuldade inválida.");
-  return {
-    source_text: string(raw.source_text, "Material de estudo", {
-      min: 60,
-      max: 100_000,
-    }),
+  const mode =
+    raw.mode === undefined || raw.mode === null ? "source" : raw.mode;
+  if (!GENERATION_MODES.includes(mode))
+    throw new ValidationError("Modo de geração inválido.");
+  const excludePrompts = stringList(
+    raw.exclude_prompts,
+    "Perguntas existentes",
+    {
+      maxItems: 100,
+      maxLength: 4_000,
+    }
+  );
+  const common = {
+    mode,
     question_types: questionTypes,
     question_count: integer(raw.question_count, "Quantidade", {
       min: 1,
@@ -210,6 +222,23 @@ export function validateGenerateRequest(raw) {
       fallback: 8,
     }),
     difficulty,
+    exclude_prompts: excludePrompts,
+  };
+  if (mode === "prompt")
+    return {
+      ...common,
+      prompt: string(raw.prompt, "Tema ou instrução", {
+        min: 3,
+        max: 500,
+      }),
+      source_text: "",
+    };
+  return {
+    ...common,
+    source_text: string(raw.source_text, "Material de estudo", {
+      min: 60,
+      max: 100_000,
+    }),
   };
 }
 
@@ -272,6 +301,39 @@ export function validateScoreOverride(raw) {
   if (!Number.isFinite(score) || score < 0 || score > 1)
     throw new ValidationError("Nota deve estar entre 0 e 1.");
   return { score };
+}
+
+export function validateAiSettings(raw) {
+  object(raw, "Configuração de IA");
+  const provider = string(raw.provider, "Provedor de IA", {
+    min: 1,
+    max: 40,
+  }).toLowerCase();
+  if (!AI_PROVIDERS.includes(provider)) {
+    throw new ValidationError("Provedor de IA inválido.");
+  }
+  const model = string(raw.model, "Modelo", {
+    min: 0,
+    max: 120,
+    fallback: "",
+  });
+  const apiKey = string(raw.api_key, "Chave de API", {
+    min: 0,
+    max: 400,
+    fallback: "",
+  });
+  if (
+    raw.clear_api_key !== undefined &&
+    typeof raw.clear_api_key !== "boolean"
+  ) {
+    throw new ValidationError("clear_api_key deve ser booleano.");
+  }
+  return {
+    provider,
+    model,
+    api_key: apiKey,
+    clear_api_key: Boolean(raw.clear_api_key),
+  };
 }
 
 export function pathId(value, label = "ID") {

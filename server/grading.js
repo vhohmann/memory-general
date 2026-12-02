@@ -102,6 +102,20 @@ export class GradingService {
     this.embeddingCache = new Map();
   }
 
+  llmJudgeEngine() {
+    if (
+      this.ollama.isRemote?.() &&
+      typeof this.ollama.activeEngine === "function"
+    ) {
+      return `llm-judge:${this.ollama.activeEngine()}`;
+    }
+    const model =
+      typeof this.ollama.getConfig === "function"
+        ? this.ollama.getConfig().model
+        : this.settings.llmModel;
+    return `llm-judge:${model}`;
+  }
+
   async grade(question, rawAnswer = "") {
     const answer = rawAnswer.trim();
     if (!answer) {
@@ -207,6 +221,41 @@ export class GradingService {
       matchedReference = references[bestIndex];
     } catch (error) {
       if (!(error instanceof OllamaError)) throw error;
+      if (this.ollama.isRemote?.()) {
+        const reference = references.join(" | ");
+        const criticalMatch = references.some((item) =>
+          criticalValuesMatch(answer, item)
+        );
+        try {
+          const verdict = await this.judgeEquivalence(
+            question,
+            answer,
+            reference,
+            !criticalMatch
+          );
+          return outcome({
+            score: verdict.equivalent ? 1 : 0,
+            needsReview: verdict.confidence < 0.65,
+            engine: this.llmJudgeEngine(),
+            feedback:
+              verdict.reason ||
+              (verdict.equivalent
+                ? "O avaliador confirmou a equivalência."
+                : "O avaliador identificou diferença de significado."),
+            confidence: verdict.confidence,
+            gradeDetails: details({ matched_reference: references[0] }),
+          });
+        } catch (judgeError) {
+          if (!(judgeError instanceof OllamaError)) throw judgeError;
+          return outcome({
+            score: 0,
+            needsReview: true,
+            engine: "review-required",
+            feedback: `A resposta não foi aceita pelas regras exatas e a confirmação pela IA não está disponível. Revise manualmente. Detalhe: ${judgeError.message}`,
+            confidence: 0,
+          });
+        }
+      }
       return outcome({
         score: 0,
         needsReview: true,
@@ -241,7 +290,7 @@ export class GradingService {
         return outcome({
           score: verdict.equivalent ? 1 : 0,
           needsReview: verdict.confidence < 0.65,
-          engine: `llm-judge:${this.settings.llmModel}`,
+          engine: this.llmJudgeEngine(),
           feedback:
             verdict.reason ||
             (verdict.equivalent
@@ -369,7 +418,7 @@ Retorne exatamente este formato:
         judged.confidence < 0.65 ||
         nameMismatch ||
         criterionResults.length !== judged.criteria.length,
-      engine: `llm-judge:${this.settings.llmModel}`,
+      engine: this.llmJudgeEngine(),
       feedback:
         judged.feedback ||
         "Avaliação concluída por critério. Consulte os conceitos ausentes e os comentários.",

@@ -93,10 +93,17 @@ test("listModels extracts names and wraps service failures", async () => {
 
 test("chatJson sends the configured request and parses fenced model output", async () => {
   const calls = [];
-  const service = serviceWithRequest(async (path, options) => {
+  const service = new OllamaService(
+    gradingSettings({
+      ollamaUrl: "http://ollama.invalid",
+      requestTimeoutMs: 1234,
+      ollamaNumCtx: 8192,
+    })
+  );
+  service.request = async (path, options) => {
     calls.push({ path, options });
     return { message: { content: '```json\n{"valid": true}\n```' } };
-  });
+  };
   const result = await service.chatJson({
     system: "system prompt",
     user: "user prompt",
@@ -117,6 +124,7 @@ test("chatJson sends the configured request and parses fenced model output", asy
   assert.deepEqual(calls[0].options.body.options, {
     temperature: 0,
     num_predict: 400,
+    num_ctx: 8192,
   });
 });
 

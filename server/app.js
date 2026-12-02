@@ -6,10 +6,12 @@ import { Database } from "./db.js";
 import { QuestionGenerator } from "./generation.js";
 import { GradingService } from "./grading.js";
 import { OllamaError, OllamaService } from "./ollama.js";
+import { AiRouter } from "./providers.js";
 import { settings as defaultSettings } from "./config.js";
 import {
   HttpError,
   pathId,
+  validateAiSettings,
   validateAttemptCreate,
   validateGenerateRequest,
   validateScoreOverride,
@@ -214,9 +216,16 @@ export function createApplication(options = {}) {
   const settings = options.settings || defaultSettings;
   const database = options.database || new Database(settings.databasePath);
   const ollama = options.ollama || new OllamaService(settings);
-  const generator =
-    options.generator || new QuestionGenerator(ollama, settings);
-  const grader = options.grader || new GradingService(ollama, settings);
+  const ai =
+    options.ai ||
+    new AiRouter({
+      ollama,
+      settings,
+      database,
+      fetchImpl: options.fetchImpl,
+    });
+  const generator = options.generator || new QuestionGenerator(ai, settings);
+  const grader = options.grader || new GradingService(ai, settings);
   let setupJob = null;
 
   async function setupLocalModels() {
@@ -236,7 +245,11 @@ export function createApplication(options = {}) {
         status: "started",
         models: setupJob.models.map((model) => model.name),
       };
-    const names = missingConfiguredModels(settings, installed);
+    const ollamaModel = ai.modelFor("ollama");
+    const names = missingConfiguredModels(
+      { ...settings, llmModel: ollamaModel },
+      installed
+    );
     if (!names.length) return { status: "already_ready" };
     const job = { status: "running", models: names.map(blankPull) };
     setupJob = job;
@@ -278,24 +291,44 @@ export function createApplication(options = {}) {
         } catch {
           available = false;
         }
+        const ollamaModel = ai.modelFor("ollama");
         const llmInstalled =
-          available &&
-          OllamaService.modelIsInstalled(settings.llmModel, models);
+          available && OllamaService.modelIsInstalled(ollamaModel, models);
         const embeddingInstalled =
           available &&
           OllamaService.modelIsInstalled(settings.embeddingModel, models);
+        const activeAi = ai.getConfig();
+        const ready = activeAi.remote
+          ? activeAi.hasKey
+          : available && llmInstalled && embeddingInstalled;
         return sendJson(response, 200, {
-          status:
-            available && llmInstalled && embeddingInstalled ? "ok" : "degraded",
+          status: ready ? "ok" : "degraded",
+          ai: {
+            provider: activeAi.provider,
+            model: activeAi.model,
+            ready,
+            remote: activeAi.remote,
+            has_key: activeAi.hasKey,
+            key_source: activeAi.keySource,
+            key_hint: activeAi.keyHint,
+          },
           ollama: {
             available,
             models,
-            llm_model: settings.llmModel,
+            llm_model: ollamaModel,
             embedding_model: settings.embeddingModel,
             llm_installed: llmInstalled,
             embedding_installed: embeddingInstalled,
           },
         });
+      }
+
+      if (pathname === "/api/ai/settings" && method === "GET")
+        return sendJson(response, 200, ai.getPublicSettings());
+
+      if (pathname === "/api/ai/settings" && method === "PUT") {
+        const payload = validateAiSettings(await readJson(request));
+        return sendJson(response, 200, ai.updateSettings(payload));
       }
 
       if (pathname === "/api/setup" && method === "GET")
@@ -396,8 +429,11 @@ export function createApplication(options = {}) {
       if (error instanceof ValidationError)
         return sendJson(response, 422, { detail: error.message });
       if (error instanceof OllamaError) {
+        if (error.remote || ai.isRemote()) {
+          return sendJson(response, 503, { detail: error.message });
+        }
         return sendJson(response, 503, {
-          detail: `${error.message} Verifique o Ollama e execute: ollama pull ${settings.llmModel} ; ollama pull ${settings.embeddingModel}`,
+          detail: `${error.message} Verifique o Ollama e execute: ollama pull ${ai.modelFor("ollama")} ; ollama pull ${settings.embeddingModel}`,
         });
       }
       if (error instanceof HttpError) {

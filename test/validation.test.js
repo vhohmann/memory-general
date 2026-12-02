@@ -168,10 +168,12 @@ test("generation requests trim source, deduplicate types and apply defaults", ()
     source_text: `  ${SOURCE}\n`,
     question_types: ["short_answer", "short_answer"],
   });
+  assert.equal(request.mode, "source");
   assert.equal(request.source_text, SOURCE);
   assert.deepEqual(request.question_types, ["short_answer"]);
   assert.equal(request.question_count, 8);
   assert.equal(request.difficulty, "medio");
+  assert.deepEqual(request.exclude_prompts, []);
   assert.throws(
     () =>
       validateGenerateRequest({
@@ -179,6 +181,59 @@ test("generation requests trim source, deduplicate types and apply defaults", ()
         question_types: ["short_answer"],
       }),
     /60 e 100000 caracteres/
+  );
+});
+
+test("prompt-mode generation requests require a prompt and skip the material", () => {
+  const request = validateGenerateRequest({
+    mode: "prompt",
+    prompt: "  Revolução Francesa: causas principais  ",
+    question_types: ["short_answer", "multiple_choice"],
+    question_count: 5,
+    difficulty: "facil",
+    exclude_prompts: ["Pergunta antiga?", "Pergunta antiga?"],
+  });
+  assert.equal(request.mode, "prompt");
+  assert.equal(request.prompt, "Revolução Francesa: causas principais");
+  assert.equal(request.source_text, "");
+  assert.deepEqual(request.question_types, ["short_answer", "multiple_choice"]);
+  assert.deepEqual(request.exclude_prompts, ["Pergunta antiga?"]);
+
+  assert.throws(
+    () =>
+      validateGenerateRequest({
+        mode: "prompt",
+        prompt: "oi",
+        question_types: ["short_answer"],
+      }),
+    /Tema ou instrução deve ter entre 3 e 500 caracteres/
+  );
+  assert.throws(
+    () =>
+      validateGenerateRequest({
+        mode: "prompt",
+        question_types: ["short_answer"],
+      }),
+    /Tema ou instrução deve ser texto/
+  );
+  assert.throws(
+    () =>
+      validateGenerateRequest({
+        mode: "inventory",
+        prompt: "qualquer coisa",
+        question_types: ["short_answer"],
+      }),
+    /Modo de geração inválido/
+  );
+  assert.throws(
+    () =>
+      validateGenerateRequest({
+        mode: "prompt",
+        prompt: "Revolução Francesa",
+        question_types: ["short_answer"],
+        exclude_prompts: ["", "   "],
+      }),
+    /Perguntas existentes/
   );
 });
 

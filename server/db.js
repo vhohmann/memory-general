@@ -55,6 +55,10 @@ CREATE TABLE IF NOT EXISTS responses (
 CREATE INDEX IF NOT EXISTS idx_questions_test ON questions(test_id, position);
 CREATE INDEX IF NOT EXISTS idx_attempts_test ON attempts(test_id, finished_at);
 CREATE INDEX IF NOT EXISTS idx_responses_attempt ON responses(attempt_id);
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 `;
 
 function questionFromRow(row) {
@@ -343,6 +347,25 @@ export class Database {
         .run(response.attempt_id, response.attempt_id, response.attempt_id);
       return response.attempt_id;
     });
+  }
+
+  getAppSettings() {
+    const rows = this.db.prepare("SELECT key, value FROM app_settings").all();
+    const map = {};
+    for (const row of rows) map[row.key] = row.value;
+    return map;
+  }
+
+  setAppSetting(key, value) {
+    this.db
+      .prepare(
+        "INSERT INTO app_settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+      )
+      .run(String(key), String(value));
+  }
+
+  deleteAppSetting(key) {
+    this.db.prepare("DELETE FROM app_settings WHERE key = ?").run(String(key));
   }
 
   close() {

@@ -6,15 +6,17 @@ The application lives in `server/` and `static/`.
 
 ## Included
 
+- Two raw memory games on the trainers tab, played in a separate right-side stage: long numbers with a 10-second memorization limit, and a nine-tile color sequence (blank white tiles, orange flash) that steps for 400 ms.
 - Short-answer, multiple-choice, true/false, and essay questions.
-- Local question generation with structured JSON validation, deduplication, and source evidence.
-- Editable generated questions and manual question creation before saving.
+- Two AI creation modes: generate from pasted study material, or from a simple topic prompt using the model's own knowledge.
+- Local question generation with structured JSON validation, deduplication, self-refining retries, and difficulty calibration.
+- Editable generated questions, manual question creation, and "generate more" to append new AI questions to an existing draft before saving.
 - Hybrid short-answer grading: accepted alternatives, conservative typo tolerance, multilingual embeddings, and a local judge for borderline cases.
 - Guards against automatically accepting answers with conflicting numbers or negation.
 - Essay grading by rubric criterion, with evidence, missing concepts, incorrect claims, confidence, and feedback.
 - Manual score overrides; the backend computes all weighted totals.
 - Saved tests, attempts, detailed results, JSON export, and optional timers.
-- No account, telemetry, external frontend resources, cloud AI API, runtime npm packages, or third-party native modules.
+- No account, telemetry, external frontend resources, runtime npm packages, or third-party native modules. Ollama is the default AI. OpenAI, Anthropic, and Gemini are optional.
 
 The backend uses Node.js built-ins: HTTP, SQLite, fetch, and `node:test`.
 
@@ -125,9 +127,11 @@ All AI output can be wrong. Review important assessments and keep the source mat
 
 ## Data and privacy
 
-- Tests and attempts are stored in `data/memory-boy.db` by default.
-- The backend connects only to the configured Ollama URL, which defaults to loopback.
-- The frontend uses no external fonts, analytics, packages, or CDNs.
+- Tests and attempts are stored in `data/memory-boy.db` by default. That file is gitignored.
+- Ollama is the default and stays on this computer. Its URL defaults to loopback.
+- A remote provider is optional. Study text sent for generation or grading goes to that provider's API. Tests and attempts stay in the local database.
+- API keys come from environment variables or the local database. The HTTP API never returns the full key.
+- The frontend uses no external fonts, analytics, packages, or CDNs; Open Sans is self-hosted in `static/fonts/` and animation runs on the self-hosted `vendor/motion.js`.
 - Exporting a test downloads its JSON representation through the browser.
 - Deleting a test deletes its questions, attempts, responses, and unshared source text.
 
@@ -147,7 +151,7 @@ The test suite uses fake model services and an in-memory SQLite database. Model 
 server/
   index.js        Process startup and graceful shutdown
   app.js          HTTP API, routing, errors, and static files
-  generation.js   Grounded structured question generation
+  generation.js   Grounded and topic-prompt structured question generation
   grading.js      Hybrid short-answer and rubric essay grading
   ollama.js       Local chat and embedding client
   validation.js   Request/question validation and normalization
@@ -157,13 +161,15 @@ static/
   index.html      Portuguese interface
   styles.css      Responsive light/dark styling
   app.js          Frontend state and API integration
+  digit-span.js   Pure helpers for the number-memory trainer
+  color-sequence.js Pure helpers for the color-sequence trainer
 test/             Offline node:test suites
 ```
 
 ### Main API routes
 
 - `GET /api/health`
-- `POST /api/generate`
+- `POST /api/generate` — either `{ "source_text": "…", … }` (questions grounded in the material) or `{ "mode": "prompt", "prompt": "…", … }` (questions from the model's knowledge, written in the prompt's language). Both accept `exclude_prompts` to avoid duplicating existing draft questions.
 - `GET|POST /api/tests`
 - `GET|DELETE /api/tests/:id`
 - `GET|POST /api/attempts`
@@ -190,7 +196,7 @@ If you use another model, its configured name must match `ollama list`.
 
 **Generation returns fewer questions than requested**
 
-This is intentional when candidates fail schema, evidence, or duplication checks. Edit the draft, add manual questions, split material by chapter, or try a stronger model within the 16B limit.
+This is intentional when candidates fail schema, evidence, or duplication checks. The generator now retries up to three times and feeds each rejection reason back to the model, but very short or thin material still limits the output. Edit the draft, add manual questions, use "Generate more questions", split material by chapter, or try a stronger model within the 16B limit.
 
 **The model stops or takes too long**
 

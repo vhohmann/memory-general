@@ -478,3 +478,250 @@ test("POST /api/setup guards the request and reports pull progress", async (t) =
     ["disco cheio", "disco cheio"]
   );
 });
+
+test("POST /api/generate accepts source and prompt modes and validates them", async (t) => {
+  const database = new Database(":memory:");
+  const ollama = new FakeOllama({ models: ["fake-llm", "fake-embed:latest"] });
+  const generator = {
+    calls: [],
+    async generate(request) {
+      this.calls.push(request);
+      return {
+        questions: [
+          {
+            type: "short_answer",
+            prompt: "Pergunta gerada?",
+            reference_answer: "Resposta",
+            accepted_answers: [],
+            options: [],
+            rubric: [],
+            source_excerpt: "",
+          },
+        ],
+        warnings: [],
+        engine: "deterministic-fake-generator",
+      };
+    },
+  };
+  const settings = {
+    ollamaUrl: "http://ollama.invalid",
+    llmModel: "fake-llm",
+    embeddingModel: "fake-embed",
+    databasePath: ":memory:",
+    staticDir: path.resolve("static"),
+    requestTimeoutMs: 1000,
+    embeddingAcceptThreshold: 0.86,
+    embeddingReviewThreshold: 0.7,
+    maxGenerationSourceChars: 24_000,
+  };
+  const { server } = createApplication({
+    settings,
+    database,
+    ollama,
+    generator,
+    grader: deterministicGrader(),
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  t.after(async () => {
+    if (server.listening) {
+      await new Promise((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
+    database.close();
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  async function api(method, route, body) {
+    const response = await fetch(`${baseUrl}${route}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+  }
+
+  const sourceMode = await api("POST", "/api/generate", {
+    source_text: SOURCE,
+    question_types: ["short_answer"],
+    question_count: 1,
+  });
+  assert.equal(sourceMode.status, 200);
+  assert.equal(sourceMode.body.engine, "deterministic-fake-generator");
+  assert.equal(generator.calls[0].mode, "source");
+  assert.equal(generator.calls[0].source_text, SOURCE);
+
+  const promptMode = await api("POST", "/api/generate", {
+    mode: "prompt",
+    prompt: "Fotossíntese para a prova de biologia",
+    question_types: ["short_answer"],
+    question_count: 1,
+    exclude_prompts: ["Pergunta antiga?"],
+  });
+  assert.equal(promptMode.status, 200);
+  assert.equal(promptMode.body.questions.length, 1);
+  assert.equal(generator.calls[1].mode, "prompt");
+  assert.equal(
+    generator.calls[1].prompt,
+    "Fotossíntese para a prova de biologia"
+  );
+  assert.deepEqual(generator.calls[1].exclude_prompts, ["Pergunta antiga?"]);
+
+  const missingPrompt = await api("POST", "/api/generate", {
+    mode: "prompt",
+    question_types: ["short_answer"],
+  });
+  assert.equal(missingPrompt.status, 422);
+  assert.match(missingPrompt.body.detail, /Tema ou instrução/);
+
+  const shortSource = await api("POST", "/api/generate", {
+    source_text: "muito curto",
+    question_types: ["short_answer"],
+  });
+  assert.equal(shortSource.status, 422);
+  assert.match(shortSource.body.detail, /60 e 100000 caracteres/);
+});
+
+test("GET/PUT /api/ai/settings persists provider config without leaking secrets and switches live", async (t) => {
+  const database = new Database(":memory:");
+  const ollama = new FakeOllama({ models: [] });
+  const remoteCalls = [];
+  const remoteResponses = [
+    {
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              questions: [
+                {
+                  type: "short_answer",
+                  source_excerpt: "Brasília é a capital do Brasil.",
+                  prompt: "Qual é a capital do Brasil?",
+                  reference_answer: "Brasília",
+                  accepted_answers: [],
+                },
+              ],
+            }),
+          },
+        },
+      ],
+    },
+    {
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              verdicts: [{ index: 0, valid: true, reason: "" }],
+            }),
+          },
+        },
+      ],
+    },
+  ];
+  const settings = {
+    ollamaUrl: "http://ollama.invalid",
+    llmProvider: "ollama",
+    llmModel: "fake-llm",
+    llmApiKeys: { openai: "", anthropic: "", gemini: "" },
+    embeddingModel: "fake-embed",
+    databasePath: ":memory:",
+    staticDir: path.resolve("static"),
+    requestTimeoutMs: 2_000,
+    ollamaNumCtx: 8192,
+    verifyGeneratedQuestions: true,
+    embeddingAcceptThreshold: 0.86,
+    embeddingReviewThreshold: 0.7,
+    maxGenerationSourceChars: 24_000,
+  };
+  const { server } = createApplication({
+    settings,
+    database,
+    ollama,
+    fetchImpl: async (url, options) => {
+      remoteCalls.push({ url, headers: options.headers });
+      const payload = remoteResponses.shift();
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return JSON.stringify(payload);
+        },
+      };
+    },
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  t.after(async () => {
+    if (server.listening) {
+      await new Promise((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
+    database.close();
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  async function api(method, route, body) {
+    const response = await fetch(`${baseUrl}${route}`, {
+      method,
+      headers: body ? { "content-type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await response.text();
+    return {
+      status: response.status,
+      text,
+      body: text ? JSON.parse(text) : null,
+    };
+  }
+
+  const secret = "sk-super-secret-value-4321";
+  const saved = await api("PUT", "/api/ai/settings", {
+    provider: "openai",
+    model: "gpt-4.1-mini",
+    api_key: secret,
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.provider, "openai");
+  assert.equal(saved.body.model, "gpt-4.1-mini");
+  assert.equal(saved.body.has_key, true);
+  assert.equal(saved.body.key_source, "saved");
+  assert.equal(saved.body.key_hint, "••••4321");
+  assert.ok(!saved.text.includes(secret));
+
+  const readBack = await api("GET", "/api/ai/settings");
+  assert.equal(readBack.status, 200);
+  assert.ok(!readBack.text.includes(secret));
+
+  const health = await api("GET", "/api/health");
+  assert.equal(health.status, 200);
+  assert.equal(health.body.status, "ok");
+  assert.equal(health.body.ai.provider, "openai");
+  assert.equal(health.body.ai.ready, true);
+  assert.ok(!health.text.includes(secret));
+
+  const generated = await api("POST", "/api/generate", {
+    mode: "prompt",
+    prompt: "Capitais da América do Sul",
+    question_types: ["short_answer"],
+    question_count: 1,
+  });
+  assert.equal(generated.status, 200);
+  assert.equal(generated.body.engine, "openai:gpt-4.1-mini");
+  assert.equal(remoteCalls.length, 2);
+  assert.equal(remoteCalls[0].headers.authorization, `Bearer ${secret}`);
+
+  const cleared = await api("PUT", "/api/ai/settings", {
+    provider: "openai",
+    model: "gpt-4.1-mini",
+    clear_api_key: true,
+  });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.body.has_key, false);
+  assert.equal(cleared.body.key_source, "none");
+});
