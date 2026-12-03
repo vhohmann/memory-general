@@ -16,7 +16,7 @@ The application lives in `server/` and `static/`.
 - Essay grading by rubric criterion, with evidence, missing concepts, incorrect claims, confidence, and feedback.
 - Manual score overrides; the backend computes all weighted totals.
 - Saved tests, attempts, detailed results, JSON export, and optional timers.
-- No account, telemetry, external frontend resources, runtime npm packages, or third-party native modules. Ollama is the default AI. OpenAI, Anthropic, and Gemini are optional.
+- No account, telemetry, external frontend resources, runtime npm packages, or third-party native modules. Ollama is the default AI. OpenAI, Anthropic, Gemini, DeepSeek, and xAI (Grok) are optional.
 
 The backend uses Node.js built-ins: HTTP, SQLite, fetch, and `node:test`.
 

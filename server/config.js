@@ -29,6 +29,10 @@ export function loadSettings() {
       openai: providerKey("openai", "OPENAI_API_KEY"),
       anthropic: providerKey("anthropic", "ANTHROPIC_API_KEY"),
       gemini: providerKey("gemini", "GEMINI_API_KEY"),
+      deepseek: providerKey("deepseek", "DEEPSEEK_API_KEY"),
+      grok:
+        (process.env.XAI_API_KEY || process.env.GROK_API_KEY || "").trim() ||
+        (llmProvider === "grok" ? sharedApiKey : ""),
     },
     embeddingModel: process.env.MEMORY_BOY_EMBED_MODEL || "bge-m3",
     databasePath:

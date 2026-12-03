@@ -7,9 +7,9 @@
     /* storage unavailable */
   }
   const theme = storedTheme === "dark" ? "dark" : "light";
-  if (theme === "light") root.dataset.theme = "light";
+  root.dataset.theme = theme;
   const scheme = document.querySelector('meta[name="color-scheme"]');
   const color = document.querySelector('meta[name="theme-color"]');
-  if (scheme) scheme.content = "light";
-  if (color) color.content = theme === "light" ? "#f7f9fb" : "#d5dde6";
+  if (scheme) scheme.content = theme;
+  if (color) color.content = theme === "light" ? "#f7f9fb" : "#101820";
 })();

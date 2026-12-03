@@ -17,9 +17,9 @@
     <script src="theme-boot.js"></script>
     <title>Memory Boy, seu estudo em prática</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=9" />
     <script src="vendor/motion.js?v=2"></script>
-    <script src="app.js" type="module"></script>
+    <script src="app.js?v=3" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#mainContent" data-i18n="skip"
@@ -173,6 +173,8 @@
                 <option value="openai">OpenAI</option>
                 <option value="anthropic">Anthropic</option>
                 <option value="gemini">Google Gemini</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="grok">xAI (Grok)</option>
               </select>
             </div>
             <div class="field">
@@ -226,6 +228,13 @@
     </header>
 
     <main class="app-shell" id="mainContent">
+      <p class="beta-notice" role="status">
+        <strong data-i18n="beta.label">Fase de testes</strong>
+        <span data-i18n="beta.body"
+          >Versão experimental: geração, correção e interface podem falhar ou
+          mudar.</span
+        >
+      </p>
       <section
         class="app-view"
         id="view-trainers"

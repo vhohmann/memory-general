@@ -1,12 +1,21 @@
 import { OllamaError, parseJsonObject } from "./ollama.js";
 
-export const AI_PROVIDERS = ["ollama", "openai", "anthropic", "gemini"];
+export const AI_PROVIDERS = [
+  "ollama",
+  "openai",
+  "anthropic",
+  "gemini",
+  "deepseek",
+  "grok",
+];
 
 export const DEFAULT_MODELS = {
   ollama: "qwen2.5:7b",
   openai: "gpt-4.1-mini",
   anthropic: "claude-sonnet-4-20250514",
   gemini: "gemini-2.5-flash",
+  deepseek: "deepseek-chat",
+  grok: "grok-3-mini",
 };
 
 const PROVIDER_LABELS = {
@@ -14,6 +23,8 @@ const PROVIDER_LABELS = {
   openai: "OpenAI",
   anthropic: "Anthropic",
   gemini: "Google Gemini",
+  deepseek: "DeepSeek",
+  grok: "xAI (Grok)",
 };
 
 export function maskApiKey(value) {
@@ -267,7 +278,29 @@ export class AiRouter {
       );
     }
     if (config.provider === "openai") {
-      return this.callOpenAi(config, { system, user, temperature, maxTokens });
+      return this.callChatCompletions(
+        "openai",
+        "https://api.openai.com/v1/chat/completions",
+        config,
+        { system, user, temperature, maxTokens },
+        "max_completion_tokens"
+      );
+    }
+    if (config.provider === "deepseek") {
+      return this.callChatCompletions(
+        "deepseek",
+        "https://api.deepseek.com/v1/chat/completions",
+        config,
+        { system, user, temperature, maxTokens }
+      );
+    }
+    if (config.provider === "grok") {
+      return this.callChatCompletions(
+        "grok",
+        "https://api.x.ai/v1/chat/completions",
+        config,
+        { system, user, temperature, maxTokens }
+      );
     }
     if (config.provider === "anthropic") {
       return this.callAnthropic(config, {
@@ -280,30 +313,38 @@ export class AiRouter {
     return this.callGemini(config, { system, user, temperature, maxTokens });
   }
 
-  async callOpenAi(config, { system, user, temperature, maxTokens }) {
+  async callChatCompletions(
+    provider,
+    url,
+    config,
+    { system, user, temperature, maxTokens },
+    tokenField = "max_tokens"
+  ) {
+    const label = PROVIDER_LABELS[provider] || provider;
+    const body = {
+      model: config.model,
+      temperature,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+    };
+    body[tokenField] = maxTokens;
     const payload = await this.postJson(
-      "openai",
-      "https://api.openai.com/v1/chat/completions",
+      provider,
+      url,
       { authorization: `Bearer ${config.apiKey}` },
-      {
-        model: config.model,
-        temperature,
-        max_completion_tokens: maxTokens,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
-      }
+      body
     );
     const content = payload?.choices?.[0]?.message?.content;
     if (!content) {
-      throw remoteError("openai", "OpenAI retornou uma resposta vazia.");
+      throw remoteError(provider, `${label} retornou uma resposta vazia.`);
     }
     try {
       return parseJsonObject(content);
     } catch (error) {
-      throw remoteError("openai", error.message);
+      throw remoteError(provider, error.message);
     }
   }
 

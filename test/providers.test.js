@@ -107,6 +107,63 @@ test("AiRouter formats requests and parses JSON for OpenAI, Anthropic and Gemini
   database.close();
 });
 
+test("AiRouter calls DeepSeek and Grok with OpenAI-compatible chat completions", async () => {
+  const database = new Database(":memory:");
+  const calls = [];
+  const responses = [
+    jsonResponse({
+      choices: [{ message: { content: '{"provider":"deepseek"}' } }],
+    }),
+    jsonResponse({
+      choices: [{ message: { content: '{"provider":"grok"}' } }],
+    }),
+  ];
+  const router = new AiRouter({
+    ollama: new FakeOllama(),
+    settings: gradingSettings({ requestTimeoutMs: 5_000 }),
+    database,
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options, body: JSON.parse(options.body) });
+      return responses.shift();
+    },
+  });
+
+  router.updateSettings({
+    provider: "deepseek",
+    model: "deepseek-chat",
+    api_key: "sk-deepseek-5555",
+  });
+  const deepseekResult = await router.chatJson({
+    system: "sys",
+    user: "usr",
+    temperature: 0.2,
+    maxTokens: 500,
+  });
+  assert.deepEqual(deepseekResult, { provider: "deepseek" });
+  assert.equal(calls[0].url, "https://api.deepseek.com/v1/chat/completions");
+  assert.equal(
+    calls[0].options.headers.authorization,
+    "Bearer sk-deepseek-5555"
+  );
+  assert.equal(calls[0].body.max_tokens, 500);
+
+  router.updateSettings({
+    provider: "grok",
+    model: "grok-3-mini",
+    api_key: "xai-grok-7777",
+  });
+  const grokResult = await router.chatJson({
+    system: "sys",
+    user: "usr",
+    temperature: 0,
+    maxTokens: 600,
+  });
+  assert.deepEqual(grokResult, { provider: "grok" });
+  assert.equal(calls[1].url, "https://api.x.ai/v1/chat/completions");
+  assert.equal(calls[1].options.headers.authorization, "Bearer xai-grok-7777");
+  database.close();
+});
+
 test("AiRouter surfaces actionable auth and rate-limit errors for remote APIs", async () => {
   const database = new Database(":memory:");
   const queue = [

@@ -38,6 +38,12 @@ import {
   const PHRASES = [
     ["skip", "Pular para o conteúdo", "Skip to content"],
     ["brand.tagline", "Estudo com IA local", "Study with local AI"],
+    ["beta.label", "Fase de testes", "Testing phase"],
+    [
+      "beta.body",
+      "Versão experimental: geração, correção e interface podem falhar ou mudar.",
+      "Experimental build: generation, grading, and the interface may fail or change.",
+    ],
     ["nav.label", "Navegação principal", "Main navigation"],
     ["tab.trainers", "Raw Memory Trainers", "Raw Memory Trainers"],
     ["tab.create", "Criar teste", "Create test"],
@@ -1282,13 +1288,12 @@ import {
 
   function applyTheme(theme) {
     const light = theme === "light";
-    if (light) document.documentElement.dataset.theme = "light";
-    else delete document.documentElement.dataset.theme;
+    document.documentElement.dataset.theme = light ? "light" : "dark";
     store("memory-boy-theme", light ? "light" : "dark");
     const scheme = document.querySelector('meta[name="color-scheme"]');
     const color = document.querySelector('meta[name="theme-color"]');
-    if (scheme) scheme.content = "light";
-    if (color) color.content = light ? "#f7f9fb" : "#d5dde6";
+    if (scheme) scheme.content = light ? "light" : "dark";
+    if (color) color.content = light ? "#f7f9fb" : "#101820";
     syncChrome();
   }
 
@@ -1695,6 +1700,8 @@ import {
     openai: "OpenAI",
     anthropic: "Anthropic",
     gemini: "Google Gemini",
+    deepseek: "DeepSeek",
+    grok: "xAI (Grok)",
   };
 
   function providerLabel(id) {
@@ -4338,35 +4345,126 @@ import {
     );
   }
 
+  let stageAnim = null;
+  let stageMotionToken = 0;
+
+  function clearStageMotionStyles(element) {
+    if (!element) return;
+    element.style.opacity = "";
+    element.style.transform = "";
+  }
+
+  function stopStageAnim() {
+    stageAnim?.stop?.();
+    stageAnim = null;
+  }
+
+  async function waitStageAnim(animation) {
+    if (!animation?.finished) return;
+    try {
+      await animation.finished;
+    } catch {
+      /* interrupted */
+    }
+  }
+
+  async function swapStageView(hideEl, showEl, finalize) {
+    const token = ++stageMotionToken;
+    stopStageAnim();
+
+    const instant = !motionOn();
+    const finish = () => {
+      if (token !== stageMotionToken) return;
+      stopStageAnim();
+      clearStageMotionStyles(hideEl);
+      clearStageMotionStyles(showEl);
+      finalize();
+    };
+
+    if (instant) {
+      if (hideEl) hideEl.hidden = true;
+      if (showEl) showEl.hidden = false;
+      finish();
+      return;
+    }
+
+    const ease = [0.22, 1, 0.36, 1];
+
+    if (hideEl && !hideEl.hidden) {
+      stageAnim = animateGame(
+        hideEl,
+        { opacity: [1, 0], y: [0, -8] },
+        { duration: 0.18, easing: ease }
+      );
+      await waitStageAnim(stageAnim);
+      if (token !== stageMotionToken) return;
+      hideEl.hidden = true;
+      clearStageMotionStyles(hideEl);
+    }
+
+    if (!showEl) {
+      finish();
+      return;
+    }
+
+    showEl.hidden = false;
+    stageAnim = animateGame(
+      showEl,
+      { opacity: [0, 1], y: [10, 0] },
+      { duration: 0.26, easing: ease }
+    );
+    await waitStageAnim(stageAnim);
+    finish();
+  }
+
   /* The stage on the right holds one game at a time. Switching games
      cancels whichever round was running. */
   function showTrainerStage(key) {
     const panel = key === "numbers" ? dom.numbersGame : dom.colorsGame;
+    const other = key === "numbers" ? dom.colorsGame : dom.numbersGame;
     if (!panel) return;
     if (key === "numbers") resetColorGame();
     else resetDigitGame();
-    dom.numbersGame.hidden = key !== "numbers";
-    dom.colorsGame.hidden = key !== "colors";
-    dom.stagePlaceholder.hidden = true;
-    dom.playNumbers.setAttribute("aria-pressed", String(key === "numbers"));
-    dom.playColors.setAttribute("aria-pressed", String(key === "colors"));
-    if (key === "numbers") {
-      syncDigitRecommendation();
-      dom.digitLength.focus();
-    } else {
-      syncColorRecommendation();
-      dom.colorStart.focus();
-    }
+
+    const hideEl = !dom.stagePlaceholder.hidden
+      ? dom.stagePlaceholder
+      : !other.hidden
+        ? other
+        : null;
+
+    void swapStageView(hideEl, panel, () => {
+      dom.numbersGame.hidden = key !== "numbers";
+      dom.colorsGame.hidden = key !== "colors";
+      dom.stagePlaceholder.hidden = true;
+      dom.playNumbers.setAttribute("aria-pressed", String(key === "numbers"));
+      dom.playColors.setAttribute("aria-pressed", String(key === "colors"));
+      if (key === "numbers") {
+        syncDigitRecommendation();
+        dom.digitLength.focus();
+      } else {
+        syncColorRecommendation();
+        dom.colorStart.focus();
+      }
+    });
   }
 
   function closeTrainerStage() {
     resetDigitGame();
     resetColorGame();
-    dom.numbersGame.hidden = true;
-    dom.colorsGame.hidden = true;
-    dom.stagePlaceholder.hidden = false;
-    dom.playNumbers.setAttribute("aria-pressed", "false");
-    dom.playColors.setAttribute("aria-pressed", "false");
+
+    const hideEl = !dom.numbersGame.hidden
+      ? dom.numbersGame
+      : !dom.colorsGame.hidden
+        ? dom.colorsGame
+        : null;
+
+    void swapStageView(hideEl, dom.stagePlaceholder, () => {
+      dom.numbersGame.hidden = true;
+      dom.colorsGame.hidden = true;
+      dom.stagePlaceholder.hidden = false;
+      dom.playNumbers.setAttribute("aria-pressed", "false");
+      dom.playColors.setAttribute("aria-pressed", "false");
+    });
   }
 
   /* --- Long-number memory: memorize for ten seconds, then answer --- */
